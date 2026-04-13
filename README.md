@@ -4,10 +4,10 @@ Personal job search automation agent that catches jobs you miss from company car
 
 ## Current Status
 
-**Phase 3** — Career Page Scrapers (complete)
+**Phase 4** — Resume Tailoring (complete)
 
-Phases 1-3 complete. 77 companies loaded, all 77 classified. Greenhouse + Lever scrapers operational — ~4,200 jobs scraped from 31 companies on first run.
-98 tests passing.
+Phases 1-4 complete. AI client with provider dispatch (Anthropic, OpenAI, Ollama), resume tailoring CLI, 77 companies classified, ~4,200 jobs scraped.
+134 tests passing.
 
 ## Prerequisites
 
@@ -57,6 +57,9 @@ make stop
 
 # Run one-off scrape of all companies
 make scrape
+
+# Tailor a resume for a job
+make tailor-resume ARGS="--resume resume.docx --job-id 42"
 ```
 
 ### Scraping Jobs
@@ -92,6 +95,24 @@ python -m tools.ats_classifier --company "XYZ" --url "https://xyz.com/careers"
 python -m tools.ats_classifier --show
 ```
 
+### Resume Tailoring
+
+Requires `AI_PROVIDER` and `AI_API_KEY` in `.env`. Without them, all non-AI features still work — AI features show a clear "not configured" message.
+
+```bash
+# Tailor resume for a job from the database
+python -m features.resume_tailor --resume resume.docx --job-id 42
+
+# Tailor resume using a job description file
+python -m features.resume_tailor --resume resume.docx --job-text jd.txt
+
+# Pipe job description from stdin
+cat jd.txt | python -m features.resume_tailor --resume resume.txt --job-text -
+
+# Save output to a file
+python -m features.resume_tailor --resume resume.docx --job-id 42 --output tailored.md
+```
+
 ## Phase Roadmap
 
 | Phase | Name | Status |
@@ -99,7 +120,7 @@ python -m tools.ats_classifier --show
 | 1 | Skeleton + Foundation | Done |
 | 2 | ATS Classification Utility | Done |
 | 3 | Career Page Scrapers (Greenhouse + Lever) | Done |
-| 4 | Resume Tailoring (AI + CLI) | Planned |
+| 4 | Resume Tailoring (AI + CLI) | Done |
 | 5 | Dashboard (wired to live data) | Planned |
 | 6 | LinkedIn Public Job Search Scraper | Planned |
 | 7 | Workday + Other ATS Scrapers | Planned |

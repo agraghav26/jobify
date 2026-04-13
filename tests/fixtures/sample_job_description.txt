@@ -1,0 +1,47 @@
+Senior Backend Engineer — CloudScale Technologies
+
+Location: Bangalore, India (Hybrid — 3 days in office)
+Department: Platform Engineering
+Reports to: VP of Engineering
+
+About CloudScale
+CloudScale Technologies is a fast-growing SaaS company building the next generation of
+cloud infrastructure management tools. Our platform helps enterprises manage multi-cloud
+deployments across AWS, GCP, and Azure. We serve 500+ enterprise customers and process
+over 1 billion API calls daily.
+
+About the Role
+We are looking for a Senior Backend Engineer to join our Platform Engineering team. You
+will design and build the core APIs and services that power our cloud management platform.
+This is a high-impact role where you will work on distributed systems challenges at scale.
+
+Responsibilities
+- Design and implement scalable backend services using Python and Go
+- Build and maintain RESTful and gRPC APIs handling millions of requests per day
+- Architect event-driven systems for real-time cloud resource monitoring
+- Optimize database performance for large-scale multi-tenant data stores
+- Lead technical design reviews and mentor junior team members
+- Collaborate with product and frontend teams to deliver end-to-end features
+- Participate in on-call rotation and incident response
+
+Requirements
+- 5+ years of backend development experience
+- Strong proficiency in Python; experience with Go is a plus
+- Experience with distributed systems and microservices architecture
+- Proficiency with SQL databases (PostgreSQL preferred) and NoSQL stores
+- Experience with message queues (Kafka, RabbitMQ, or similar)
+- Familiarity with cloud platforms (AWS, GCP, or Azure)
+- Strong understanding of API design principles and best practices
+- Experience with containerization (Docker, Kubernetes)
+
+Nice to Have
+- Experience with Terraform or infrastructure-as-code tools
+- Contributions to open-source projects
+- Experience with multi-tenant SaaS architectures
+- Knowledge of observability tools (Prometheus, Grafana, Datadog)
+
+Compensation
+- Competitive salary: 35-55 LPA based on experience
+- ESOPs with 4-year vesting
+- Health insurance for family
+- Learning budget: 2L per year

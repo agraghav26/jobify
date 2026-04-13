@@ -1,0 +1,44 @@
+Alex Chen
+Senior Backend Engineer | 7 years experience
+alex.chen@email.com | linkedin.com/in/alexchen | github.com/alexchen
+
+PROFESSIONAL SUMMARY
+Senior backend engineer with 7 years of experience building scalable distributed systems.
+Expertise in Python, Go, and cloud-native architectures. Led migration of monolithic
+services to microservices at TechCorp, reducing deployment time by 80%. Passionate about
+system design, performance optimization, and mentoring junior engineers.
+
+EXPERIENCE
+
+Senior Backend Engineer — TechCorp (2021-Present)
+- Designed and built a real-time event processing pipeline handling 500K events/sec using
+  Kafka, Python, and PostgreSQL
+- Led team of 5 engineers in migrating legacy monolith to 12 microservices, reducing
+  deployment time from 45 min to 8 min
+- Implemented distributed caching layer (Redis) that reduced API response times by 60%
+- Mentored 3 junior engineers through code reviews and weekly 1:1 sessions
+- Introduced comprehensive integration testing, increasing code coverage from 45% to 87%
+
+Backend Engineer — DataFlow Inc (2018-2021)
+- Built REST APIs serving 2M daily requests using Python (FastAPI) and PostgreSQL
+- Designed and implemented async job processing system using Celery and RabbitMQ
+- Reduced database query latency by 40% through query optimization and indexing strategy
+- Collaborated with frontend team to design GraphQL API for mobile application
+- On-call rotation: maintained 99.95% uptime SLA for critical payment services
+
+Junior Developer — StartupXYZ (2017-2018)
+- Developed internal tools using Python and Flask for HR and finance teams
+- Built automated data pipeline for daily reporting using pandas and SQLAlchemy
+- Contributed to open-source monitoring tool (500+ GitHub stars)
+
+SKILLS
+Languages: Python, Go, SQL, JavaScript, Bash
+Frameworks: FastAPI, Django, Flask, gRPC
+Databases: PostgreSQL, Redis, MongoDB, DynamoDB
+Infrastructure: AWS (EC2, ECS, Lambda, S3, SQS), Docker, Kubernetes, Terraform
+Tools: Kafka, RabbitMQ, Celery, Git, CI/CD (GitHub Actions, Jenkins)
+Practices: Microservices, Event-driven architecture, TDD, Code review
+
+EDUCATION
+B.Tech Computer Science — National Institute of Technology (2013-2017)
+GPA: 8.5/10

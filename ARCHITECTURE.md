@@ -1,29 +1,32 @@
 # ARCHITECTURE.md
 
-## Current Phase: 3 (Career Page Scrapers — COMPLETE)
-## Last Updated: 2026-04-13 (end of session 4)
+## Current Phase: 4 (Resume Tailoring — COMPLETE)
+## Last Updated: 2026-04-13 (end of session 5)
 
 ---
 
 ## System Overview
 
-Phases 1-3 complete and running. The project has:
+Phases 1-4 complete and running. The project has:
 - SQLite database with 6 tables, populated with 77 watchlist companies (all classified) and ~4,200+ jobs
 - Config system loading from .env (secrets) and user_profile.yaml (preferences)
-- AI client stubs with three-tier model support (quality/fast/none) — no real AI calls yet
+- **AI client with real provider dispatch** (Anthropic, OpenAI, Ollama supported; Gemini stubbed)
+  - Three-tier model support: quality (resume tailoring), fast (scoring/messages), none (disabled gracefully)
+  - BYOK-ready: optional api_key param overrides .env config
+  - Every AI call logged to ai_call_log table with token counts and duration
+- **Resume tailoring CLI**: reads DOCX/TXT resume + job description (file or DB ID) → tailored markdown
 - **Company sync tool**: library-first design, manages company watchlist via companies.txt or CLI
 - **ATS classifier**: 3-layer detection (ATS API probes → career page discovery → manual URL override)
   - 77/77 companies classified (100%): 27 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
 - **Career page scrapers**: Greenhouse + Lever scrapers with dedup pipeline
-  - 28 Greenhouse companies scrapable (27 original + Alphagrep + Graviton, minus Quadeye with 0 postings)
-  - 3 Lever companies scrapable (Directi/Atlassian reclassified away from Lever)
+  - 28 Greenhouse companies scrapable, 3 Lever companies scrapable
   - Cross-source dedup via source_job_id (exact) + company+title+location (fuzzy)
 - Rotating file + console logging
 - FastAPI dashboard stub (returns JSON at `/`)
 - Scheduler stub (prints "not implemented" and exits)
-- Makefile for process management + company sync + ATS classification + scraping
+- Makefile for process management + company sync + ATS classification + scraping + resume tailoring
 - Git repository initialized with .gitignore
-- 98 passing tests across all modules
+- 134 passing tests across all modules
 
 ---
 
@@ -35,7 +38,9 @@ Phases 1-3 complete and running. The project has:
 core/logger.py       ← foundation, no dependencies
 core/config.py       ← depends on logger; loads .env + user_profile.yaml
 core/db.py           ← depends on config, logger; SQLite with 6 tables + get_company_by_name()
-core/ai_client.py    ← depends on config, logger; stubs only (Phase 4 implements)
+core/ai_client.py    ← depends on config, logger, db; provider dispatch (Anthropic/OpenAI/Ollama)
+                       AINotConfiguredError, AICallError, three-tier model support
+                       BYOK-ready (optional api_key param), DB call logging
 dashboard/app.py     ← stub FastAPI app
 scrapers/scheduler.py ← stub, prints "not implemented"
 ```
@@ -69,12 +74,20 @@ scrapers/run_scraper.py    ← CLI runner: scrape by platform, company, or all
                               asyncio.Semaphore(5) concurrency, formatted report output
 ```
 
+### Built (Phase 4)
+
+```
+features/resume_tailor.py  ← library-first resume tailoring + CLI wrapper
+                              read_resume() (DOCX/TXT/MD), read_job_description() (file/DB/stdin)
+                              TailorResult dataclass, tailor_resume() pipeline
+                              CLI: --resume, --job-id/--job-text, --output, --no-profile
+```
+
 ### Planned (not yet built)
 
 ```
 scrapers/linkedin_public.py    ← Phase 6: public LinkedIn job search
 scrapers/workday.py            ← Phase 7: Workday ATS scraper (5 companies: Uber, Microsoft, AutoDesk, Citadel, Confluent)
-features/resume_tailor.py      ← Phase 4: CLI resume tailoring
 notifications/email_parser.py  ← Phase 8: Gmail/IMAP job alert parsing
 notifications/telegram_bot.py  ← Phase 10: Telegram notifications
 features/referral_finder.py    ← Phase 9: LinkedIn auth session
@@ -124,13 +137,16 @@ Created and tested. 6 tables in SQLite (WAL journal mode, foreign keys enabled):
 
 ## AI Integration
 
-Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
-- AINotConfiguredError raised when AI_PROVIDER or AI_API_KEY missing
-- NotImplementedError raised when configured but provider dispatch not built
-- 6 stub functions: tailor_resume (quality tier), score_job_relevance,
-  generate_referral_message, generate_recruiter_note, answer_why_join,
-  generate_hr_prep (all fast tier)
-- All calls route through _call() which checks config first
+Real provider dispatch implemented in core/ai_client.py (Phase 4).
+- **Providers**: Anthropic (full), OpenAI (full), Ollama (full via httpx), Gemini (stub)
+- **Exceptions**: AINotConfiguredError (no key), AICallError (provider failure/SDK missing)
+- SDK imports happen inside `_dispatch_*` methods — missing SDKs don't crash the module
+- **BYOK**: `AIClient(config, api_key="override")` overrides .env key
+- **DB logging**: every AI call logged to ai_call_log (function, tier, model, tokens, duration)
+- **Implemented functions**: tailor_resume (quality tier, rich prompt with user profile context)
+- **Stub functions** (dispatch works, prompts/parsing to be refined in their phases):
+  score_job_relevance, generate_referral_message, generate_recruiter_note,
+  answer_why_join, generate_hr_prep
 
 ---
 
@@ -138,12 +154,12 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 
 - Dashboard is a stub (returns JSON, no HTML templates yet — Phase 5)
 - Scheduler is a stub (prints message, exits — real logic in Phase 6)
-- AI client is stubs only (no provider dispatch — Phase 4)
 - user_profile.yaml is an empty template — user needs to fill it in
 - Netflix career page URL stored as redirect/NotFound — needs manual override
 - Quadeye Greenhouse board exists but has 0 public postings (small firm, likely campus/direct hiring only) — kept as greenhouse, no fix needed
 - `source_job_id` column has no UNIQUE constraint — safe for single-user CLI, add in Phase 6 for scheduler concurrency
 - Some cross-source fuzzy dedup matches detected (~534 across first full scrape) — tuning may be needed later
+- Salary range enrichment via AI — flagged for future approval, not yet built
 
 ---
 
@@ -187,6 +203,14 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 2026-04-13 — Optiver reclassified: Greenhouse→other. Migrated from Greenhouse to SmartRecruiters
 2026-04-13 — All 9 unknown companies classified: Alphagrep+Graviton (Greenhouse), AutoDesk+Citadel+Confluent (Workday), Flipkart+Gojek+Nirvana (custom), Millenium (other/Eightfold AI)
 2026-04-13 — Phase 3 cleanup complete: 77/77 companies classified (0 unknowns), 28 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
+2026-04-13 — Provider dispatch: if/elif chain in _call() with _dispatch_* methods per provider — keeps everything in ai_client.py per CLAUDE.md rule
+2026-04-13 — SDK imports inside _dispatch_* methods, not at module level — missing SDKs don't crash the module
+2026-04-13 — Gemini provider stubbed (raises AICallError) — implement when someone actually needs it
+2026-04-13 — BYOK api_key parameter on AIClient.__init__() — overrides .env config for future multi-user support
+2026-04-13 — tailor_resume() prompt enhanced with system instructions (no fabrication, mirror JD keywords, markdown output) and optional user profile context
+2026-04-13 — score_job_relevance and other fast-tier functions: dispatch works, prompt/parsing deferred to their respective phases
+2026-04-13 — Resume tailoring CLI: library-first (features/resume_tailor.py), accepts DOCX/TXT/MD + job ID or file or stdin
+2026-04-13 — Phase 4 complete: 134 tests passing (21 resume_tailor + 25 ai_client + 88 Phase 1-3), fully testable without API key
 
 ---
 
@@ -195,23 +219,23 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 ### Status when session ended
 - Phase 1 (Skeleton + Foundation) — **COMPLETE**
 - Phase 2 (ATS Classification) — **COMPLETE**
-- Phase 3 (Career Page Scrapers) — **COMPLETE** (including cleanup: all 77 companies classified)
-- 98 tests pass (`python -m pytest tests/ -v`)
+- Phase 3 (Career Page Scrapers) — **COMPLETE** (all 77 companies classified)
+- Phase 4 (Resume Tailoring) — **COMPLETE** (provider dispatch + CLI, fully tested with mocks)
+- 134 tests pass (`python -m pytest tests/ -v`)
 - ~4,200 jobs in DB from 31 companies (28 Greenhouse + 3 Lever)
-- Git initialized, commits through Phase 3 cleanup
+- AI providers: Anthropic, OpenAI, Ollama ready; Gemini stubbed
 - ATS distribution: 28 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
 
 ### What to do next session (in this order)
 1. **Read CLAUDE.md and ARCHITECTURE.md** (always do this first)
-2. **Begin Phase 4** — Resume Tailoring (AI + CLI):
-   - Implement ai_client.py with real provider dispatch (Anthropic first)
-   - Build tailor_resume() — master resume (DOCX) + job description → markdown output
-   - Build score_job_relevance() — AI scoring for job filtering
-   - Consider: enrich_salary_range() — AI web search for missing salary data (needs user approval)
-   - CLI interface for resume tailoring
-   - All tests must use mocked AI responses (no API key required to run tests)
-   - When API key is added later, everything should just work without code changes
-3. **User still needs to provide** (needed for full Phase 4 functionality):
+2. **Begin Phase 5** — Dashboard (wired to live data):
+   - FastAPI backend with JSON API routes + Jinja2 templates
+   - Tailwind CSS, mobile-first responsive design
+   - Kanban board: New → Applied → Referral Requested → Interview → Offer/Rejected
+   - Job list view with filters
+   - Company watchlist management
+   - "Generate tailored resume" button per job (calls ai_client.py)
+3. **User still needs to provide** (for resume tailoring to work with real AI):
    - Filled user_profile.yaml
    - Master resume in DOCX format
-   - AI_API_KEY + AI_PROVIDER in .env (not needed for tests — mocked)
+   - AI_API_KEY + AI_PROVIDER in .env

@@ -1,4 +1,4 @@
-.PHONY: setup test smoke-test sync-companies classify-ats scrape dashboard scraper run stop
+.PHONY: setup test smoke-test sync-companies classify-ats scrape tailor-resume dashboard scraper run stop
 
 # --- Setup ---
 setup:
@@ -20,6 +20,9 @@ classify-ats:
 
 scrape:
 	. venv/bin/activate && python -m scrapers.run_scraper
+
+tailor-resume:
+	. venv/bin/activate && python -m features.resume_tailor $(ARGS)
 
 # --- Processes ---
 dashboard:
