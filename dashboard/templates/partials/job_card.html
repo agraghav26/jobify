@@ -1,0 +1,5 @@
+<a href="/jobs/{{ job.id }}" class="block bg-white rounded-lg border p-3 hover:shadow-sm transition text-sm">
+    <p class="font-medium text-gray-900 truncate">{{ job.title }}</p>
+    <p class="text-xs text-gray-500 mt-1">{{ job.company_name or "Unknown" }}</p>
+    <p class="text-xs text-gray-400">{{ job.location or "—" }}</p>
+</a>

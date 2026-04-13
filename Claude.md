@@ -1,6 +1,6 @@
 # CLAUDE.md — Job Search Automation Agent
 # Read this file at the start of EVERY session before doing anything else.
-# Last updated: 2026-04-12 (after planning conversation, before Phase 1)
+# Last updated: 2026-04-13 (Phases 1-5 complete, 177 tests, ready for Phase 6)
 
 ---
 
@@ -47,9 +47,9 @@ The CLI remains available as a power-user interface and for scripting/automation
 Follow this exact sequence. Do not skip ahead. Do not reorder.
 Optimized for delivering value fastest during active job search.
 
-### Phase 1 — Skeleton + Foundation
+### Phase 1 — Skeleton + Foundation (**DONE**)
 - Project folder structure
-- SQLite schema (jobs, companies, referral_candidates, applications, notifications)
+- SQLite schema (jobs, companies, referral_candidates, applications, notifications, ai_call_log, scrape_log)
   - Include analytics columns from day one (response_rates, resume_version_used, etc.)
   - companies table includes: ats_platform, ats_slug, career_page_url, last_verified
 - Config system: .env for secrets, user_profile.yaml for preferences
@@ -57,15 +57,15 @@ Optimized for delivering value fastest during active job search.
 - Basic logging setup
 - Makefile for process management
 
-### Phase 2 — ATS Classification Utility
+### Phase 2 — ATS Classification Utility (**DONE**)
 - Build a utility script that takes a company list and detects which ATS each uses
 - Check known public endpoints: Greenhouse, Lever, Workday, Ashby APIs
 - Fetch career pages and scan for ATS HTML signatures
-- Output: company → ATS mapping stored in the companies DB table
+- Output: company -> ATS mapping stored in the companies DB table
 - Flag unknowns for manual classification
 - Run this once before building scrapers
 
-### Phase 3 — Career Page Scrapers (Greenhouse + Lever first)
+### Phase 3 — Career Page Scrapers (Greenhouse + Lever first) (**DONE**)
 - Build one scraper per ATS platform, NOT per company
 - Greenhouse scraper: boards.greenhouse.io/{slug}/jobs (public JSON API)
 - Lever scraper: jobs.lever.co/{slug} (public HTML, predictable structure)
@@ -73,26 +73,26 @@ Optimized for delivering value fastest during active job search.
 - Cross-source dedup: fuzzy match on company + normalized title + location
 - Verify via CLI or direct DB query — no UI yet
 
-### Phase 4 — Resume Tailoring (AI + CLI)
+### Phase 4 — Resume Tailoring (AI + CLI) (**DONE**)
 - Build and fully test ai_client.py (three-tier model support)
-- tailor_resume(): takes master resume (DOCX) + job description → markdown output
+- tailor_resume(): takes master resume (DOCX) + job description -> markdown output
 - CLI interface: feed job description, get tailored resume back
 - User pastes output into their resume template manually
 - Usable immediately from CLI while dashboard is being built
 - If no API key configured: feature shows clear "not configured" message
 
-### Phase 5 — Dashboard (wired to live data from day one)
+### Phase 5 — Dashboard (wired to live data from day one) (**DONE**)
 - FastAPI backend with two layers:
   - JSON API routes (clean, separate — future React migration target)
   - Jinja2 templates consuming those same API routes
 - Tailwind CSS, mobile-first responsive design
-- Kanban board: New → Applied → Referral Requested → Interview → Offer/Rejected
+- Kanban board: New -> Applied -> Interview -> Offer -> Rejected
 - Job list view with filters (source, company, status, date range)
 - Company watchlist management (add/remove, view/edit ATS mappings, trigger re-classify)
 - Per-job: "Generate tailored resume" button (calls ai_client.py)
 - Manual "Scrape now" button (trigger one-off scrape from UI)
 - Scheduler status panel (read-only): last scrape time, next run, per-company status
-- Status updates from Kanban persist to DB
+- Status updates persist to DB via HTMX button clicks on job detail page
 - Runs as its own process (separate from scraper/scheduler)
 - **UI-completeness rule**: every CLI feature must have a UI equivalent in the dashboard.
   If a feature is built CLI-first in an earlier phase, the dashboard route is added in Phase 5.
@@ -442,49 +442,81 @@ Template:
 ├── Makefile               ← process management (make run, make stop, etc.)
 ├── .env                   ← secrets, never commit
 ├── .env.example           ← template showing required env vars (committed)
-├── user_profile.yaml      ← job preferences, target companies, criteria
+├── user_profile.yaml      ← job preferences, target companies, criteria (never commit)
+├── user_profile.example.yaml ← template for user_profile.yaml (committed)
+├── companies.txt          ← company watchlist, one per line (never commit)
+├── companies.example.txt  ← template for companies.txt (committed)
 ├── requirements.txt
 │
 ├── core/
+│   ├── __init__.py
 │   ├── ai_client.py       ← ALL AI calls go here, nowhere else (three-tier model support)
-│   ├── db.py              ← all database operations
+│   ├── db.py              ← all database operations (7 tables, paginated queries)
 │   ├── config.py          ← loads .env and user_profile.yaml
 │   └── logger.py
 │
 ├── scrapers/
+│   ├── __init__.py
 │   ├── base_scraper.py    ← abstract class all scrapers inherit
 │   ├── greenhouse.py      ← Greenhouse ATS scraper
 │   ├── lever.py           ← Lever ATS scraper
-│   ├── workday.py         ← Workday ATS scraper
-│   ├── linkedin_public.py ← LinkedIn public job search (no auth)
-│   ├── naukri.py
-│   ├── instahyre.py
-│   └── scheduler.py       ← orchestrates scraping schedule + active hours logic
+│   ├── run_scraper.py     ← CLI runner for scraping
+│   ├── workday.py         ← Phase 7: Workday ATS scraper (planned)
+│   ├── linkedin_public.py ← Phase 6: LinkedIn public job search (planned)
+│   ├── naukri.py          ← Phase 12 (planned)
+│   ├── instahyre.py       ← Phase 13 (planned)
+│   └── scheduler.py       ← Phase 6: real scheduler (currently stub)
 │
 ├── tools/
+│   ├── __init__.py
+│   ├── company_sync.py    ← company watchlist sync from file or CLI
 │   └── ats_classifier.py  ← utility: detect which ATS each company uses
 │
 ├── features/
-│   ├── resume_tailor.py
-│   ├── referral_finder.py
-│   ├── recruiter_outreach.py
+│   ├── __init__.py
+│   ├── resume_tailor.py   ← DOCX/TXT resume + job desc -> tailored markdown
+│   ├── referral_finder.py ← Phase 9 (planned)
+│   ├── recruiter_outreach.py ← Phase 11 (planned)
 │   └── interview_prep.py  ← Phase 14, stub only until then
 │
 ├── notifications/
-│   ├── telegram_bot.py
-│   └── email_parser.py    ← Gmail API / IMAP for job alert emails
+│   ├── __init__.py
+│   ├── telegram_bot.py    ← Phase 10 (planned)
+│   └── email_parser.py    ← Phase 8: Gmail API / IMAP (planned)
 │
 ├── dashboard/
-│   ├── app.py             ← FastAPI server
-│   ├── api/               ← JSON API routes (clean, separate from templates)
+│   ├── __init__.py
+│   ├── app.py             ← FastAPI server (lifespan, Jinja2, static files)
+│   ├── deps.py            ← shared dependencies (get_db, get_config)
+│   ├── pages.py           ← Jinja2 page routes (5 pages)
+│   ├── api/
+│   │   ├── __init__.py    ← router aggregation
+│   │   ├── jobs.py        ← job API routes (5 endpoints)
+│   │   ├── companies.py   ← company API routes (7 endpoints)
+│   │   └── scraper.py     ← scraper API routes (2 endpoints)
 │   ├── static/
+│   │   └── css/custom.css
 │   └── templates/
+│       ├── base.html
+│       ├── index.html
+│       ├── jobs.html
+│       ├── job_detail.html
+│       ├── companies.html
+│       ├── company_detail.html
+│       └── partials/
+│           └── job_card.html
 │
 └── tests/
+    ├── conftest.py        ← shared fixtures (temp DB, test client)
     ├── fixtures/          ← saved HTML/JSON for scraper tests
-    ├── test_ai_client.py  ← write before implementing ai_client.py
-    ├── test_scrapers.py
-    └── test_db.py
+    ├── test_ai_client.py
+    ├── test_ats_classifier.py
+    ├── test_company_sync.py
+    ├── test_config.py
+    ├── test_dashboard.py  ← 43 tests (DB, API, pages)
+    ├── test_db.py
+    ├── test_resume_tailor.py
+    └── test_scrapers.py
 ```
 
 ---

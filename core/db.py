@@ -126,6 +126,18 @@ CREATE TABLE IF NOT EXISTS ai_call_log (
     duration_ms           INTEGER,
     created_at            TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS scrape_log (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    company_id      INTEGER REFERENCES companies(id),
+    platform        TEXT,
+    jobs_found      INTEGER DEFAULT 0,
+    jobs_new        INTEGER DEFAULT 0,
+    errors          TEXT,
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    status          TEXT DEFAULT 'running'
+);
 """
 
 
@@ -288,3 +300,149 @@ def log_ai_call(conn: sqlite3.Connection, *, function_name: str, tier: str,
         (function_name, tier, model, input_tokens, output_tokens, duration_ms, _now()),
     )
     conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Paginated / dashboard queries
+# ---------------------------------------------------------------------------
+
+_VALID_JOB_SORT_COLS = {"discovered_date", "title", "status", "posted_date", "created_at"}
+
+
+def get_jobs_paginated(
+    conn: sqlite3.Connection,
+    *,
+    page: int = 1,
+    per_page: int = 50,
+    status: str | None = None,
+    source: str | None = None,
+    company_id: int | None = None,
+    search: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    sort_by: str = "discovered_date",
+    sort_dir: str = "desc",
+) -> dict:
+    """Return paginated jobs with optional filters.
+
+    Returns dict with keys: jobs, total, page, pages, per_page.
+    """
+    if sort_by not in _VALID_JOB_SORT_COLS:
+        sort_by = "discovered_date"
+    if sort_dir not in ("asc", "desc"):
+        sort_dir = "desc"
+
+    clauses: list[str] = []
+    params: list = []
+
+    if status:
+        clauses.append("j.status = ?")
+        params.append(status)
+    if source:
+        clauses.append("j.source = ?")
+        params.append(source)
+    if company_id:
+        clauses.append("j.company_id = ?")
+        params.append(company_id)
+    if search:
+        clauses.append("(j.title LIKE ? OR c.name LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%"])
+    if date_from:
+        clauses.append("j.discovered_date >= ?")
+        params.append(date_from)
+    if date_to:
+        clauses.append("j.discovered_date <= ?")
+        params.append(date_to)
+
+    where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+
+    # Count total
+    count_sql = f"SELECT COUNT(*) FROM jobs j LEFT JOIN companies c ON j.company_id = c.id{where}"
+    total = conn.execute(count_sql, params).fetchone()[0]
+
+    pages = max(1, (total + per_page - 1) // per_page)
+    page = max(1, min(page, pages))
+    offset = (page - 1) * per_page
+
+    data_sql = (
+        f"SELECT j.*, c.name AS company_name FROM jobs j"
+        f" LEFT JOIN companies c ON j.company_id = c.id"
+        f"{where} ORDER BY j.{sort_by} {sort_dir} LIMIT ? OFFSET ?"
+    )
+    jobs = conn.execute(data_sql, params + [per_page, offset]).fetchall()
+
+    return {"jobs": jobs, "total": total, "page": page, "pages": pages, "per_page": per_page}
+
+
+def get_job_stats(conn: sqlite3.Connection) -> dict:
+    """Return job counts grouped by status."""
+    rows = conn.execute(
+        "SELECT status, COUNT(*) AS cnt FROM jobs GROUP BY status"
+    ).fetchall()
+    stats = {row["status"]: row["cnt"] for row in rows}
+    stats["total"] = sum(stats.values())
+    return stats
+
+
+def get_company_by_id(conn: sqlite3.Connection, company_id: int) -> sqlite3.Row | None:
+    """Return a single company by id."""
+    return conn.execute("SELECT * FROM companies WHERE id = ?", (company_id,)).fetchone()
+
+
+def get_companies_with_stats(
+    conn: sqlite3.Connection, watchlist_only: bool = False
+) -> list[dict]:
+    """Return companies with job_count and last_scraped timestamp."""
+    where = "WHERE c.is_watchlist = 1" if watchlist_only else ""
+    rows = conn.execute(
+        f"""SELECT c.*,
+                   COALESCE(jc.cnt, 0) AS job_count,
+                   sl.last_scraped
+            FROM companies c
+            LEFT JOIN (SELECT company_id, COUNT(*) AS cnt FROM jobs GROUP BY company_id) jc
+                ON c.id = jc.company_id
+            LEFT JOIN (SELECT company_id, MAX(started_at) AS last_scraped
+                       FROM scrape_log GROUP BY company_id) sl
+                ON c.id = sl.company_id
+            {where}
+            ORDER BY c.name"""
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+# ---------------------------------------------------------------------------
+# Scrape logging
+# ---------------------------------------------------------------------------
+
+def log_scrape(
+    conn: sqlite3.Connection,
+    *,
+    company_id: int | None = None,
+    platform: str | None = None,
+    jobs_found: int = 0,
+    jobs_new: int = 0,
+    errors: str | None = None,
+    status: str = "completed",
+) -> int:
+    """Insert a scrape_log entry. Returns the new row id."""
+    now = _now()
+    cur = conn.execute(
+        """INSERT INTO scrape_log (company_id, platform, jobs_found, jobs_new,
+           errors, started_at, finished_at, status)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (company_id, platform, jobs_found, jobs_new, errors, now, now, status),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def get_scrape_history(conn: sqlite3.Connection, limit: int = 20) -> list[dict]:
+    """Return recent scrape log entries with company name."""
+    rows = conn.execute(
+        """SELECT sl.*, c.name AS company_name
+           FROM scrape_log sl
+           LEFT JOIN companies c ON sl.company_id = c.id
+           ORDER BY sl.started_at DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    return [dict(row) for row in rows]

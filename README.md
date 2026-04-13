@@ -4,10 +4,10 @@ Personal job search automation agent that catches jobs you miss from company car
 
 ## Current Status
 
-**Phase 4** — Resume Tailoring (complete)
+**Phase 5** — Dashboard (complete)
 
-Phases 1-4 complete. AI client with provider dispatch (Anthropic, OpenAI, Ollama), resume tailoring CLI, 77 companies classified, ~4,200 jobs scraped.
-134 tests passing.
+Phases 1-5 complete. AI client with provider dispatch (Anthropic, OpenAI, Ollama), resume tailoring CLI, dashboard with Kanban board + job/company management + scrape triggers, 77 companies classified, ~4,651 jobs scraped.
+177 tests passing.
 
 ## Prerequisites
 
@@ -17,23 +17,29 @@ Phases 1-4 complete. AI client with provider dispatch (Anthropic, OpenAI, Ollama
 ## Setup
 
 ```bash
-# 1. Clone and set up the virtual environment
+# 1. Clone the repo
+git clone <repo-url>
+cd jobify
+
+# 2. Set up the virtual environment
 make setup
 
-# 2. Configure secrets
+# 3. Configure secrets
 cp .env.example .env
 # Edit .env — fill in API keys (optional, AI features disabled gracefully without them)
 
-# 3. Fill in your job search preferences
+# 4. Fill in your job search preferences
+cp user_profile.example.yaml user_profile.yaml
 # Edit user_profile.yaml — target roles, location, salary, dealbreakers
 
-# 4. Add your target companies (one per line)
-# Edit companies.txt
+# 5. Add your target companies (one per line)
+cp companies.example.txt companies.txt
+# Edit companies.txt — add your target companies
 
-# 5. Load companies into the database
+# 6. Load companies into the database
 make sync-companies
 
-# 6. Detect which ATS each company uses
+# 7. Detect which ATS each company uses
 make classify-ats
 ```
 
@@ -121,8 +127,8 @@ python -m features.resume_tailor --resume resume.docx --job-id 42 --output tailo
 | 2 | ATS Classification Utility | Done |
 | 3 | Career Page Scrapers (Greenhouse + Lever) | Done |
 | 4 | Resume Tailoring (AI + CLI) | Done |
-| 5 | Dashboard (wired to live data) | Planned |
-| 6 | LinkedIn Public Job Search Scraper | Planned |
+| 5 | Dashboard (wired to live data) | Done |
+| 6 | Scheduler + LinkedIn Public Job Search Scraper | Planned |
 | 7 | Workday + Other ATS Scrapers | Planned |
 | 8 | Email Alert Parsing (safety net) | Planned |
 | 9 | Referral Finder + LinkedIn Auth | Planned |
@@ -136,13 +142,23 @@ python -m features.resume_tailor --resume resume.docx --job-id 42 --output tailo
 
 ```
 core/           Core modules (config, database, AI client, logging)
-scrapers/       Job scrapers per ATS platform + scheduler
+scrapers/       Job scrapers per ATS platform + CLI runner
 tools/          Standalone utilities (company sync, ATS classifier)
-features/       AI-powered features (resume tailoring, referral finder)
-notifications/  Telegram bot, email alert parser
-dashboard/      FastAPI web dashboard + API
-tests/          Test suite with fixtures
+features/       AI-powered features (resume tailoring)
+notifications/  Telegram bot, email alert parser (planned)
+dashboard/      FastAPI web dashboard + JSON API + Jinja2 templates
+tests/          Test suite with fixtures (177 tests)
 ```
+
+## Example Files
+
+The repo includes example/template files for easy onboarding:
+
+| File | Purpose | Copy to |
+|------|---------|---------|
+| `.env.example` | Environment variables (API keys, DB path) | `.env` |
+| `user_profile.example.yaml` | Job search preferences template | `user_profile.yaml` |
+| `companies.example.txt` | Company watchlist format example | `companies.txt` |
 
 ## Contributing
 

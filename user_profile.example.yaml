@@ -1,0 +1,47 @@
+# =============================================================================
+# user_profile.yaml -- Job search preferences and personal context
+# =============================================================================
+# Copy this file to user_profile.yaml and fill in your values:
+#   cp user_profile.example.yaml user_profile.yaml
+#
+# The AI uses this for resume tailoring and job scoring personalization.
+# Non-AI features (scraping, tracking, dashboard) work without this file.
+# =============================================================================
+
+personal:
+  name: ""                       # Your full name
+  professional_summary: ""       # 3-4 sentences: who you are, what you do, seniority level
+  key_achievements:              # 5-6 bullets the AI can selectively emphasize in resumes
+    - ""
+  years_of_experience: 0
+  most_relevant_years: ""        # e.g., "last 5 years in backend distributed systems"
+
+target_roles:
+  titles:                        # All titles you'd accept -- AI understands synonyms
+    - ""                         # e.g., "Senior Backend Engineer", "SDE-3", "Software Architect"
+  industries:                    # Target industries
+    - ""
+  industries_excluded:           # Industries you'd never consider
+    - ""
+
+location:
+  preferred_cities:              # Cities you'd work in
+    - ""
+  remote_preference: ""          # remote / hybrid / onsite / flexible
+  relocation_willingness: false
+
+salary:
+  inr_range: { min: 0, max: 0 }    # Annual CTC in lakhs (for India roles)
+  usd_range: { min: 0, max: 0 }    # Annual in thousands (for international roles)
+  currency_preference: "INR"
+
+dealbreakers:                    # Auto-reject criteria -- jobs matching these get filtered out
+  - ""                           # e.g., "night shifts", "no visa sponsorship", "contract only"
+
+outreach:
+  tone: ""                       # formal / casual / professional-friendly
+  referral_message_style: ""     # Brief description of how you want referral messages to sound
+
+watchlist_companies:             # Priority companies -- also manageable via dashboard
+  - name: ""
+    notes: ""                    # Why this company matters to you

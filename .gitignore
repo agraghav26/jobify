@@ -1,6 +1,10 @@
 # Secrets
 .env
 
+# User data (personal config — use .example files as templates)
+user_profile.yaml
+companies.txt
+
 # Database
 *.db
 *.db-shm
@@ -31,3 +35,6 @@ Thumbs.db
 
 # Code review graph (generated)
 .code-review-graph/
+
+# Claude Code local config
+.claude/

@@ -51,7 +51,7 @@ class TestSchema:
         )
         expected = sorted([
             "companies", "jobs", "referral_candidates",
-            "applications", "notifications", "ai_call_log",
+            "applications", "notifications", "ai_call_log", "scrape_log",
         ])
         assert expected == table_names
 

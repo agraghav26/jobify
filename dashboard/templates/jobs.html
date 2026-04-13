@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Jobs — Jobify{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-xl font-bold text-gray-900">Jobs</h1>
+    <span class="text-sm text-gray-500">{{ total | format_number }} total</span>
+</div>
+
+<!-- Filters -->
+<form method="get" action="/jobs" class="bg-white rounded-lg shadow-sm border p-4 mb-6">
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div>
+            <label class="text-xs text-gray-500 block mb-1">Search</label>
+            <input type="text" name="search" value="{{ filters.search or '' }}"
+                   placeholder="Job title or company..."
+                   class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+        </div>
+        <div>
+            <label class="text-xs text-gray-500 block mb-1">Status</label>
+            <select name="status" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                <option value="">All</option>
+                {% for s in ["new", "applied", "interview", "offer", "rejected"] %}
+                <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s | capitalize }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="text-xs text-gray-500 block mb-1">Source</label>
+            <select name="source" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                <option value="">All</option>
+                {% for s in ["greenhouse", "lever"] %}
+                <option value="{{ s }}" {% if filters.source == s %}selected{% endif %}>{{ s | capitalize }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label class="text-xs text-gray-500 block mb-1">Company</label>
+            <select name="company_id" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                <option value="">All</option>
+                {% for c in companies %}
+                <option value="{{ c.id }}" {% if filters.company_id == c.id %}selected{% endif %}>{{ c.name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-3">
+        <a href="/jobs" class="px-3 py-1.5 text-xs text-gray-600 border rounded-lg hover:bg-gray-50">Clear</a>
+        <button type="submit" class="px-3 py-1.5 text-xs text-white bg-primary rounded-lg hover:bg-primary-dark">Filter</button>
+    </div>
+</form>
+
+<!-- Job Table -->
+<div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead>
+                <tr class="border-b bg-gray-50">
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Title</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Company</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Location</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">Discovered</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y" id="job-table-body">
+                {% for job in jobs %}
+                <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='/jobs/{{ job.id }}'">
+                    <td class="px-4 py-3">
+                        <p class="font-medium text-gray-900">{{ job.title }}</p>
+                        <p class="text-xs text-gray-500 sm:hidden">{{ job.company_name or "Unknown" }}</p>
+                    </td>
+                    <td class="px-4 py-3 text-gray-600 hidden sm:table-cell">{{ job.company_name or "Unknown" }}</td>
+                    <td class="px-4 py-3 text-gray-500 hidden md:table-cell">{{ job.location or "—" }}</td>
+                    <td class="px-4 py-3">
+                        {% set status_colors = {"new": "blue", "applied": "indigo", "interview": "emerald", "offer": "green", "rejected": "red"} %}
+                        <span class="px-2 py-0.5 text-xs rounded-full bg-{{ status_colors.get(job.status, 'gray') }}-100 text-{{ status_colors.get(job.status, 'gray') }}-700">
+                            {{ job.status | capitalize }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-3 text-gray-400 text-xs hidden lg:table-cell">{{ job.discovered_date | timeago }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Pagination -->
+    {% if pages > 1 %}
+    <div class="flex items-center justify-between px-4 py-3 border-t bg-gray-50">
+        <p class="text-xs text-gray-500">Page {{ page }} of {{ pages }}</p>
+        <div class="flex gap-1">
+            {% if page > 1 %}
+            <a href="?page={{ page - 1 }}{% if filters.status %}&status={{ filters.status }}{% endif %}{% if filters.source %}&source={{ filters.source }}{% endif %}{% if filters.company_id %}&company_id={{ filters.company_id }}{% endif %}{% if filters.search %}&search={{ filters.search }}{% endif %}"
+               class="px-3 py-1 text-xs border rounded hover:bg-white">&larr; Prev</a>
+            {% endif %}
+            {% if page < pages %}
+            <a href="?page={{ page + 1 }}{% if filters.status %}&status={{ filters.status }}{% endif %}{% if filters.source %}&source={{ filters.source }}{% endif %}{% if filters.company_id %}&company_id={{ filters.company_id }}{% endif %}{% if filters.search %}&search={{ filters.search }}{% endif %}"
+               class="px-3 py-1 text-xs border rounded hover:bg-white">Next &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

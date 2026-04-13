@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Jobify{% endblock %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <link rel="stylesheet" href="/static/css/custom.css">
+    <script>
+    tailwind.config = {
+        theme: {
+            extend: {
+                colors: {
+                    primary: '#4f46e5',
+                    'primary-dark': '#4338ca',
+                }
+            }
+        }
+    }
+    </script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Mobile nav toggle -->
+    <div class="lg:hidden flex items-center justify-between bg-white border-b px-4 py-3">
+        <a href="/" class="text-xl font-bold text-primary">Jobify</a>
+        <button onclick="document.getElementById('sidebar').classList.toggle('hidden')"
+                class="text-gray-600 hover:text-gray-900">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+        </button>
+    </div>
+
+    <div class="flex">
+        <!-- Sidebar -->
+        <aside id="sidebar" class="hidden lg:block w-64 bg-white border-r min-h-screen fixed lg:sticky top-0 z-40">
+            <div class="p-6">
+                <a href="/" class="text-2xl font-bold text-primary">Jobify</a>
+                <p class="text-xs text-gray-400 mt-1">Job Search Automation</p>
+            </div>
+            <nav class="px-4 space-y-1">
+                <a href="/" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if request.url.path == '/' %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6"/>
+                    </svg>
+                    Dashboard
+                </a>
+                <a href="/jobs" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if '/jobs' in request.url.path and '/companies' not in request.url.path %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 13.255A23.931 23.931 0 0112 15c-3.183 0-6.22-.62-9-1.745M16 6V4a2 2 0 00-2-2h-4a2 2 0 00-2 2v2m4 6h.01M5 20h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+                    </svg>
+                    Jobs
+                </a>
+                <a href="/companies" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if '/companies' in request.url.path %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <svg class="w-5 h-5 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"/>
+                    </svg>
+                    Companies
+                </a>
+            </nav>
+        </aside>
+
+        <!-- Main content -->
+        <main class="flex-1 lg:ml-0 p-4 lg:p-8 max-w-7xl mx-auto w-full">
+            {% if not ai_configured is undefined and not ai_configured %}
+            <div class="mb-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
+                AI features disabled — set <code class="bg-amber-100 px-1 rounded">AI_PROVIDER</code> and
+                <code class="bg-amber-100 px-1 rounded">AI_API_KEY</code> in <code class="bg-amber-100 px-1 rounded">.env</code> to enable resume tailoring.
+            </div>
+            {% endif %}
+
+            <!-- Flash messages -->
+            <div id="flash-container"></div>
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

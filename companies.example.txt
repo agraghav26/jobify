@@ -1,0 +1,20 @@
+# =============================================================================
+# companies.txt -- Your target company watchlist
+# =============================================================================
+# Copy this file to companies.txt and add your target companies:
+#   cp companies.example.txt companies.txt
+#
+# One company per line. Blank lines and lines starting with # are ignored.
+# Company names should match their official name (used for ATS lookup).
+#
+# After editing, run:
+#   make sync-companies      # Load companies into the database
+#   make classify-ats        # Detect which ATS each company uses
+# =============================================================================
+
+# Example companies (replace with your targets):
+Google
+Meta
+Apple
+Stripe
+Anthropic
