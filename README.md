@@ -6,7 +6,7 @@ Personal job search automation agent that catches jobs you miss from company car
 
 **Phase 3** — Career Page Scrapers (complete)
 
-Phases 1-3 complete. 77 companies loaded, 68 classified. Greenhouse + Lever scrapers operational — ~4,200 jobs scraped from 31 companies on first run.
+Phases 1-3 complete. 77 companies loaded, all 77 classified. Greenhouse + Lever scrapers operational — ~4,200 jobs scraped from 31 companies on first run.
 98 tests passing.
 
 ## Prerequisites

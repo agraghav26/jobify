@@ -8,14 +8,15 @@
 ## System Overview
 
 Phases 1-3 complete and running. The project has:
-- SQLite database with 6 tables, now populated with 77 watchlist companies, ATS classifications, and ~4,200+ jobs
+- SQLite database with 6 tables, populated with 77 watchlist companies (all classified) and ~4,200+ jobs
 - Config system loading from .env (secrets) and user_profile.yaml (preferences)
 - AI client stubs with three-tier model support (quality/fast/none) — no real AI calls yet
 - **Company sync tool**: library-first design, manages company watchlist via companies.txt or CLI
 - **ATS classifier**: 3-layer detection (ATS API probes → career page discovery → manual URL override)
-  - 68/77 companies classified (88%): 27 Greenhouse, 5 Lever, 2 Workday, 34 custom, 9 unknown
+  - 77/77 companies classified (100%): 27 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
 - **Career page scrapers**: Greenhouse + Lever scrapers with dedup pipeline
-  - 26 Greenhouse companies scraped (4,542 jobs), 5 Lever companies scraped (181 jobs + 1 error)
+  - 28 Greenhouse companies scrapable (27 original + Alphagrep + Graviton, minus Quadeye with 0 postings)
+  - 3 Lever companies scrapable (Directi/Atlassian reclassified away from Lever)
   - Cross-source dedup via source_job_id (exact) + company+title+location (fuzzy)
 - Rotating file + console logging
 - FastAPI dashboard stub (returns JSON at `/`)
@@ -57,10 +58,10 @@ tools/ats_classifier.py   ← 3-layer ATS detection: API probes → career page 
 scrapers/base_scraper.py   ← abstract scraper base: fetch → parse → dedup → insert pipeline
                               JobData + ScrapeResult dataclasses, BaseScraper ABC
                               Handles HTTP errors, parse errors per-job, dedup via find_duplicate_job()
-scrapers/greenhouse.py     ← Greenhouse boards API scraper (26 companies active)
+scrapers/greenhouse.py     ← Greenhouse boards API scraper (28 companies, incl. Alphagrep + Graviton)
                               API: boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
                               Returns all jobs in single JSON response, no pagination needed
-scrapers/lever.py          ← Lever postings API scraper (5 companies, 1 slug broken)
+scrapers/lever.py          ← Lever postings API scraper (3 companies after Directi/Atlassian reclassified)
                               API: api.lever.co/v0/postings/{slug}
                               Bare JSON array, epoch ms timestamps converted to ISO 8601
 scrapers/run_scraper.py    ← CLI runner: scrape by platform, company, or all
@@ -72,7 +73,7 @@ scrapers/run_scraper.py    ← CLI runner: scrape by platform, company, or all
 
 ```
 scrapers/linkedin_public.py    ← Phase 6: public LinkedIn job search
-scrapers/workday.py            ← Phase 7: Workday ATS scraper (2 companies ready)
+scrapers/workday.py            ← Phase 7: Workday ATS scraper (5 companies: Uber, Microsoft, AutoDesk, Citadel, Confluent)
 features/resume_tailor.py      ← Phase 4: CLI resume tailoring
 notifications/email_parser.py  ← Phase 8: Gmail/IMAP job alert parsing
 notifications/telegram_bot.py  ← Phase 10: Telegram notifications
@@ -139,11 +140,8 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 - Scheduler is a stub (prints message, exits — real logic in Phase 6)
 - AI client is stubs only (no provider dispatch — Phase 4)
 - user_profile.yaml is an empty template — user needs to fill it in
-- 9 companies still unclassified (Alphagrep, AutoDesk, Citadel, Confluent, Flipkart, Gojek, Graviton, Millenium, Nirvana)
 - Netflix career page URL stored as redirect/NotFound — needs manual override
-- Directi Lever slug 404s — slug may be wrong, needs manual override
-- Atlassian Lever scraper returns 0 jobs — may use a different slug or have migrated
-- Optiver and Quadeye Greenhouse return 0 jobs — may have no open roles or wrong slug
+- Quadeye Greenhouse board exists but has 0 public postings (small firm, likely campus/direct hiring only) — kept as greenhouse, no fix needed
 - `source_job_id` column has no UNIQUE constraint — safe for single-user CLI, add in Phase 6 for scheduler concurrency
 - Some cross-source fuzzy dedup matches detected (~534 across first full scrape) — tuning may be needed later
 
@@ -184,6 +182,11 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 2026-04-13 — Cross-phase rule: every AI integration must be proposed in phase plan and approved before implementation
 2026-04-13 — Salary range enrichment via AI flagged for Phase 4 approval (not built in Phase 3)
 2026-04-13 — Phase 3 complete: 98 tests passing (20 scraper + 78 Phase 1-2), ~4,200 jobs scraped from 31 companies
+2026-04-13 — Directi reclassified: Lever→custom. Directi is a holding company; hiring done through Media.net subsidiary (media.net/careers)
+2026-04-13 — Atlassian reclassified: Lever→custom. Migrated from Lever to Avature ATS (JS-rendered career page)
+2026-04-13 — Optiver reclassified: Greenhouse→other. Migrated from Greenhouse to SmartRecruiters
+2026-04-13 — All 9 unknown companies classified: Alphagrep+Graviton (Greenhouse), AutoDesk+Citadel+Confluent (Workday), Flipkart+Gojek+Nirvana (custom), Millenium (other/Eightfold AI)
+2026-04-13 — Phase 3 cleanup complete: 77/77 companies classified (0 unknowns), 28 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
 
 ---
 
@@ -192,10 +195,11 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
 ### Status when session ended
 - Phase 1 (Skeleton + Foundation) — **COMPLETE**
 - Phase 2 (ATS Classification) — **COMPLETE**
-- Phase 3 (Career Page Scrapers) — **COMPLETE**
+- Phase 3 (Career Page Scrapers) — **COMPLETE** (including cleanup: all 77 companies classified)
 - 98 tests pass (`python -m pytest tests/ -v`)
-- ~4,200 jobs in DB from 31 companies (26 Greenhouse + 5 Lever)
-- Git initialized, initial commit + Phase 3 commit
+- ~4,200 jobs in DB from 31 companies (28 Greenhouse + 3 Lever)
+- Git initialized, commits through Phase 3 cleanup
+- ATS distribution: 28 Greenhouse, 3 Lever, 5 Workday, 40 custom, 2 other
 
 ### What to do next session (in this order)
 1. **Read CLAUDE.md and ARCHITECTURE.md** (always do this first)
@@ -205,12 +209,9 @@ Stubs implemented in core/ai_client.py. No real AI calls yet (Phase 4).
    - Build score_job_relevance() — AI scoring for job filtering
    - Consider: enrich_salary_range() — AI web search for missing salary data (needs user approval)
    - CLI interface for resume tailoring
-   - Tests with mocked AI responses
-3. **User still needs to provide** (needed for Phase 4):
+   - All tests must use mocked AI responses (no API key required to run tests)
+   - When API key is added later, everything should just work without code changes
+3. **User still needs to provide** (needed for full Phase 4 functionality):
    - Filled user_profile.yaml
    - Master resume in DOCX format
-   - AI_API_KEY + AI_PROVIDER in .env
-4. **Optional cleanup**:
-   - Fix Directi Lever slug (404)
-   - Verify Atlassian/Optiver/Quadeye slugs
-   - Resolve remaining 9 unknown companies
+   - AI_API_KEY + AI_PROVIDER in .env (not needed for tests — mocked)
