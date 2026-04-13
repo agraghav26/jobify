@@ -1,4 +1,4 @@
-.PHONY: setup test smoke-test sync-companies classify-ats dashboard scraper run stop
+.PHONY: setup test smoke-test sync-companies classify-ats scrape dashboard scraper run stop
 
 # --- Setup ---
 setup:
@@ -17,6 +17,9 @@ sync-companies:
 
 classify-ats:
 	. venv/bin/activate && python -m tools.ats_classifier
+
+scrape:
+	. venv/bin/activate && python -m scrapers.run_scraper
 
 # --- Processes ---
 dashboard:

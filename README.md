@@ -4,11 +4,10 @@ Personal job search automation agent that catches jobs you miss from company car
 
 ## Current Status
 
-**Phase 2** — Company Sync + ATS Classification (complete)
+**Phase 3** — Career Page Scrapers (complete)
 
-Phase 1 (Skeleton + Foundation) and Phase 2 (ATS Classification) are complete.
-77 companies loaded, 68 automatically classified: 27 Greenhouse, 5 Lever, 2 Workday, 34 custom career pages, 9 unknown (flagged for manual input).
-78 tests passing.
+Phases 1-3 complete. 77 companies loaded, 68 classified. Greenhouse + Lever scrapers operational — ~4,200 jobs scraped from 31 companies on first run.
+98 tests passing.
 
 ## Prerequisites
 
@@ -55,6 +54,22 @@ make run
 
 # Stop all background processes
 make stop
+
+# Run one-off scrape of all companies
+make scrape
+```
+
+### Scraping Jobs
+
+```bash
+# Scrape all Greenhouse + Lever companies
+make scrape
+
+# Scrape only one platform
+python -m scrapers.run_scraper --platform greenhouse
+
+# Scrape a single company
+python -m scrapers.run_scraper --company "Anthropic"
 ```
 
 ### Company Management
@@ -83,7 +98,7 @@ python -m tools.ats_classifier --show
 |-------|------|--------|
 | 1 | Skeleton + Foundation | Done |
 | 2 | ATS Classification Utility | Done |
-| 3 | Career Page Scrapers (Greenhouse + Lever) | Planned |
+| 3 | Career Page Scrapers (Greenhouse + Lever) | Done |
 | 4 | Resume Tailoring (AI + CLI) | Planned |
 | 5 | Dashboard (wired to live data) | Planned |
 | 6 | LinkedIn Public Job Search Scraper | Planned |

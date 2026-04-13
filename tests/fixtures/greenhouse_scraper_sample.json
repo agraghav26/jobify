@@ -1,0 +1,41 @@
+{
+  "jobs": [
+    {
+      "id": 4567890,
+      "internal_job_id": 3456789,
+      "title": "Senior Software Engineer",
+      "location": {"name": "Bangalore, India"},
+      "absolute_url": "https://boards.greenhouse.io/testcorp/jobs/4567890",
+      "updated_at": "2026-04-10T08:30:00Z",
+      "first_published": "2026-04-01T10:00:00Z",
+      "content": "<p>We are looking for a Senior Software Engineer to join our platform team.</p><h3>Requirements</h3><ul><li>5+ years experience with Python</li><li>Distributed systems experience</li></ul>",
+      "requisition_id": "REQ-2026-001",
+      "metadata": null,
+      "data_compliance": [{"type": "gdpr", "requires_consent": false}]
+    },
+    {
+      "id": 4567891,
+      "internal_job_id": 3456790,
+      "title": "Backend Engineer",
+      "location": {"name": "Remote - India"},
+      "absolute_url": "https://boards.greenhouse.io/testcorp/jobs/4567891",
+      "updated_at": "2026-04-09T14:00:00Z",
+      "first_published": "2026-03-28T09:00:00Z",
+      "content": "<p>Join our backend team building scalable APIs.</p>",
+      "requisition_id": "REQ-2026-002",
+      "metadata": null,
+      "data_compliance": []
+    },
+    {
+      "id": 4567892,
+      "internal_job_id": 3456791,
+      "title": "Product Manager",
+      "absolute_url": "https://boards.greenhouse.io/testcorp/jobs/4567892",
+      "updated_at": "2026-04-08T11:00:00Z",
+      "requisition_id": "REQ-2026-003",
+      "metadata": null,
+      "data_compliance": []
+    }
+  ],
+  "meta": {"total": 3}
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee01",
+    "text": "Senior Software Engineer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Bangalore, India",
+      "team": "Platform",
+      "allLocations": ["Bangalore, India", "Remote - India"]
+    },
+    "createdAt": 1712700000000,
+    "descriptionPlain": "We are looking for a Senior Software Engineer to build and scale our platform infrastructure. You will work on distributed systems, APIs, and data pipelines.",
+    "description": "<div>We are looking for a Senior Software Engineer to build and scale our platform infrastructure.</div>",
+    "hostedUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee01",
+    "applyUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee01/apply",
+    "workplaceType": "hybrid",
+    "country": "IN",
+    "lists": [
+      {"text": "Requirements", "content": "<li>5+ years Python</li><li>Distributed systems</li>"}
+    ]
+  },
+  {
+    "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee02",
+    "text": "Backend Engineer",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Engineering",
+      "location": "Remote - India",
+      "team": "Infrastructure"
+    },
+    "createdAt": 1712600000000,
+    "descriptionPlain": "Join our infrastructure team building reliable backend services.",
+    "description": "<div>Join our infrastructure team building reliable backend services.</div>",
+    "hostedUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee02",
+    "applyUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee02/apply",
+    "workplaceType": "remote",
+    "country": "IN"
+  },
+  {
+    "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee03",
+    "text": "Product Manager",
+    "categories": {
+      "commitment": "Full-time",
+      "department": "Product"
+    },
+    "createdAt": 1712500000000,
+    "descriptionPlain": "Lead product strategy for our developer tools platform.",
+    "hostedUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee03",
+    "applyUrl": "https://jobs.lever.co/testcorp/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeee03/apply"
+  }
+]
