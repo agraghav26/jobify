@@ -33,6 +33,15 @@ Do not scaffold multiple modules and fill them in later.
 
 ---
 
+## Rule #3 — UI-Completeness
+
+Every feature must be accessible through the dashboard UI, not just CLI.
+Features are built CLI-first for speed, then wired into the dashboard in Phase 5+.
+If a new feature is added in any phase after Phase 5, it must include a dashboard route.
+The CLI remains available as a power-user interface and for scripting/automation.
+
+---
+
 ## Build Phase Order (Revised 2026-04-12)
 
 Follow this exact sequence. Do not skip ahead. Do not reorder.
@@ -78,18 +87,40 @@ Optimized for delivering value fastest during active job search.
   - Jinja2 templates consuming those same API routes
 - Tailwind CSS, mobile-first responsive design
 - Kanban board: New → Applied → Referral Requested → Interview → Offer/Rejected
-- Job list view with filters
-- Company watchlist management (view/edit ATS mappings)
+- Job list view with filters (source, company, status, date range)
+- Company watchlist management (add/remove, view/edit ATS mappings, trigger re-classify)
 - Per-job: "Generate tailored resume" button (calls ai_client.py)
+- Manual "Scrape now" button (trigger one-off scrape from UI)
+- Scheduler status panel (read-only): last scrape time, next run, per-company status
 - Status updates from Kanban persist to DB
 - Runs as its own process (separate from scraper/scheduler)
+- **UI-completeness rule**: every CLI feature must have a UI equivalent in the dashboard.
+  If a feature is built CLI-first in an earlier phase, the dashboard route is added in Phase 5.
 
-### Phase 6 — LinkedIn Public Job Search Scraper
-- Scrape linkedin.com/jobs/search (public, no auth required)
-- Poll every 30-60 min during active hours (9am-9pm IST)
-- This is the "speed layer" — catches LinkedIn jobs faster than email alerts
-- Merge with existing job feed, cross-source dedup
-- No authenticated LinkedIn session needed for this
+### Phase 6 — Scheduler + LinkedIn Public Job Search Scraper
+- **Scheduler (real implementation)**: replaces the stub in scrapers/scheduler.py
+  - Python-based scheduler (APScheduler or simple loop)
+  - Runs Greenhouse + Lever scrapers on interval during active hours
+  - Configurable via user_profile.yaml:
+    ```yaml
+    scheduler:
+      active_hours: { start: "09:00", end: "21:00" }
+      timezone: "Asia/Kolkata"
+      scrape_interval_minutes: 60
+    ```
+  - Dashboard shows scheduler status (read-only initially)
+  - Retry on transient errors, skip on persistent failures
+- **LinkedIn public job search scraper**:
+  - Scrape linkedin.com/jobs/search (public, no auth required)
+  - Poll every 30-60 min during active hours (9am-9pm IST)
+  - This is the "speed layer" — catches LinkedIn jobs faster than email alerts
+  - Merge with existing job feed, cross-source dedup
+  - No authenticated LinkedIn session needed for this
+- **Dashboard scheduler controls** (added to Phase 5 dashboard):
+  - Start/stop scheduler from UI
+  - Edit scrape interval and active hours from UI
+  - Per-company "pause scraping" toggle
+  - These controls persist to user_profile.yaml or DB
 
 ### Phase 7 — Workday + Other ATS Scrapers
 - Workday scraper (covers enterprise companies)

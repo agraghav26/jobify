@@ -211,6 +211,9 @@ Real provider dispatch implemented in core/ai_client.py (Phase 4).
 2026-04-13 — score_job_relevance and other fast-tier functions: dispatch works, prompt/parsing deferred to their respective phases
 2026-04-13 — Resume tailoring CLI: library-first (features/resume_tailor.py), accepts DOCX/TXT/MD + job ID or file or stdin
 2026-04-13 — Phase 4 complete: 134 tests passing (21 resume_tailor + 25 ai_client + 88 Phase 1-3), fully testable without API key
+2026-04-13 — UI-completeness rule added: every feature must be accessible via dashboard UI, not just CLI. CLI-first for speed, dashboard wired in Phase 5+
+2026-04-13 — Scheduler design: Phase 6 builds real scheduler (APScheduler or loop), config via user_profile.yaml, dashboard gets read-only status panel first, full UI controls added in Phase 6
+2026-04-13 — Phase 6 expanded: now includes both scheduler implementation AND LinkedIn public scraper (was just LinkedIn before)
 
 ---
 
