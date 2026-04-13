@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+jinja2
+python-dotenv
+pyyaml
+httpx
+beautifulsoup4
+python-multipart
+pytest

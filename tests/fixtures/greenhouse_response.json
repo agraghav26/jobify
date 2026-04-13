@@ -1,0 +1,19 @@
+{
+  "jobs": [
+    {
+      "id": 12345,
+      "title": "Software Engineer",
+      "location": {"name": "San Francisco, CA"},
+      "updated_at": "2026-04-10T12:00:00Z",
+      "absolute_url": "https://boards.greenhouse.io/testcompany/jobs/12345"
+    },
+    {
+      "id": 12346,
+      "title": "Senior Backend Engineer",
+      "location": {"name": "Remote"},
+      "updated_at": "2026-04-09T12:00:00Z",
+      "absolute_url": "https://boards.greenhouse.io/testcompany/jobs/12346"
+    }
+  ],
+  "meta": {"total": 2}
+}

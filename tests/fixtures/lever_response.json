@@ -1,0 +1,16 @@
+[
+  {
+    "id": "abc-def-123",
+    "text": "Software Engineer",
+    "categories": {"location": "San Francisco, CA", "team": "Engineering"},
+    "hostedUrl": "https://jobs.lever.co/testcompany/abc-def-123",
+    "createdAt": 1712700000000
+  },
+  {
+    "id": "abc-def-456",
+    "text": "Product Manager",
+    "categories": {"location": "New York, NY", "team": "Product"},
+    "hostedUrl": "https://jobs.lever.co/testcompany/abc-def-456",
+    "createdAt": 1712600000000
+  }
+]
