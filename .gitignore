@@ -9,14 +9,24 @@ companies.txt
 *.db
 *.db-shm
 *.db-wal
+backups/
+
+# Canonical private company registry
+company_registry.yaml
 
 # Python
 venv/
+.venv/
 __pycache__/
 *.pyc
 *.pyo
 *.egg-info/
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Node dependency cache (generated assets are committed)
+node_modules/
 
 # Project runtime
 logs/

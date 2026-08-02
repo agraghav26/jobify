@@ -2,23 +2,97 @@
 {% block title %}Jobs — Jobify{% endblock %}
 
 {% block content %}
-<div class="flex items-center justify-between mb-6">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 mb-6">
     <h1 class="text-xl font-bold text-gray-900">Jobs</h1>
-    <span class="text-sm text-gray-500">{{ total | format_number }} total</span>
+    <span id="jobs-total" class="text-sm text-gray-500" aria-live="polite">{{ total | format_number }} {{ source_state_label }}</span>
 </div>
 
 <!-- Filters -->
-<form method="get" action="/jobs" class="bg-white rounded-lg shadow-sm border p-4 mb-6">
+<form id="job-filter-form" method="get" action="/jobs"
+      hx-get="/actions/jobs/filter"
+      hx-trigger="submit, input changed delay:400ms from:.live-filter-text, change from:.live-filter-instant"
+      hx-target="#job-results" hx-swap="innerHTML" hx-indicator="#job-filter-loading"
+      hx-sync="this:replace"
+      class="bg-white rounded-lg shadow-sm border p-4 mb-6">
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         <div>
-            <label class="text-xs text-gray-500 block mb-1">Search</label>
-            <input type="text" name="search" value="{{ filters.search or '' }}"
+            <label for="jobs-search" class="text-xs text-gray-500 block mb-1">Search</label>
+            <input id="jobs-search" type="search" name="search" value="{{ filters.search or '' }}"
                    placeholder="Job title or company..."
-                   class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                   class="live-filter-text w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+        </div>
+        <div class="relative" data-filter-menu data-filter-label="locations">
+            <label for="jobs-location-query" class="text-xs text-gray-500 block mb-1">Locations</label>
+            <details class="filter-dropdown relative">
+                <summary class="filter-dropdown-summary w-full border rounded-lg px-3 py-2 text-sm bg-white cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <span data-filter-summary>
+                        {% if filters.locations %}{{ filters.locations | length }} selected{% elif filters.location_query %}{{ filters.location_query }}{% else %}All locations{% endif %}
+                    </span>
+                    <span aria-hidden="true" class="text-gray-400">▾</span>
+                </summary>
+                <div class="absolute z-50 mt-1 w-full sm:min-w-80 rounded-xl border bg-white shadow-xl p-3">
+                    <input id="jobs-location-query" type="search" name="location_query"
+                           value="{{ filters.location_query or '' }}"
+                           placeholder="Search or type London, Dublin"
+                           autocomplete="off" data-option-search
+                           class="live-filter-text w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-gray-500 mt-2">Choose several options or separate typed locations with commas.</p>
+                    <div class="max-h-64 overflow-y-auto mt-2 space-y-1" data-filter-options>
+                        {% for option in location_facets %}
+                        <label data-filter-option data-option-text="{{ option.value | lower }}"
+                               class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-gray-50 cursor-pointer">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" name="location" value="{{ option.value }}"
+                                       aria-label="{{ option.value }}"
+                                       class="live-filter-instant rounded border-gray-300 text-primary focus:ring-primary"
+                                       {% if option.value in filters.locations %}checked{% endif %}>
+                                <span class="truncate">{{ option.value }}</span>
+                            </span>
+                            <span class="text-xs text-gray-400">{{ option.count | format_number }}</span>
+                        </label>
+                        {% endfor %}
+                        <p class="hidden px-2 py-3 text-xs text-gray-500" data-no-options>No matching location facet. The typed value will still be used.</p>
+                    </div>
+                </div>
+            </details>
+            <div class="flex flex-wrap gap-1 mt-1" data-selected-chips></div>
         </div>
         <div>
-            <label class="text-xs text-gray-500 block mb-1">Status</label>
-            <select name="status" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+            <label for="jobs-date-from" class="text-xs text-gray-500 block mb-1">Discovered from</label>
+            <input id="jobs-date-from" type="date" name="date_from" value="{{ filters.date_from or '' }}"
+                   class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label for="jobs-date-to" class="text-xs text-gray-500 block mb-1">Discovered to</label>
+            <input id="jobs-date-to" type="date" name="date_to" value="{{ filters.date_to or '' }}"
+                   class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label for="jobs-sort-by" class="text-xs text-gray-500 block mb-1">Sort by</label>
+            <select id="jobs-sort-by" name="sort_by" class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm">
+                {% for value, label in [("discovered_date", "Discovered"), ("posted_date", "Posted"), ("title", "Title"), ("company_name", "Company"), ("status", "Status")] %}
+                <option value="{{ value }}" {% if filters.sort_by == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="jobs-sort-direction" class="text-xs text-gray-500 block mb-1">Direction</label>
+            <select id="jobs-sort-direction" name="sort_dir" class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm">
+                <option value="desc" {% if filters.sort_dir == "desc" %}selected{% endif %}>Descending</option>
+                <option value="asc" {% if filters.sort_dir == "asc" %}selected{% endif %}>Ascending</option>
+            </select>
+        </div>
+        <div>
+            <label for="jobs-source-state" class="text-xs text-gray-500 block mb-1">Source availability</label>
+            <select id="jobs-source-state" name="source_state" class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                <option value="open" {% if filters.source_state == "open" %}selected{% endif %}>Open</option>
+                <option value="closed_at_source" {% if filters.source_state == "closed_at_source" %}selected{% endif %}>Closed</option>
+                <option value="all" {% if filters.source_state == "all" %}selected{% endif %}>All retained</option>
+            </select>
+        </div>
+        <div>
+            <label for="jobs-status" class="text-xs text-gray-500 block mb-1">Status</label>
+            <select id="jobs-status" name="status" class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
                 <option value="">All</option>
                 {% for s in ["new", "applied", "interview", "offer", "rejected"] %}
                 <option value="{{ s }}" {% if filters.status == s %}selected{% endif %}>{{ s | capitalize }}</option>
@@ -26,80 +100,69 @@
             </select>
         </div>
         <div>
-            <label class="text-xs text-gray-500 block mb-1">Source</label>
-            <select name="source" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+            <label for="jobs-source" class="text-xs text-gray-500 block mb-1">Source</label>
+            <select id="jobs-source" name="source" class="live-filter-instant w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
                 <option value="">All</option>
                 {% for s in ["greenhouse", "lever"] %}
                 <option value="{{ s }}" {% if filters.source == s %}selected{% endif %}>{{ s | capitalize }}</option>
                 {% endfor %}
             </select>
         </div>
-        <div>
-            <label class="text-xs text-gray-500 block mb-1">Company</label>
-            <select name="company_id" class="w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
-                <option value="">All</option>
-                {% for c in companies %}
-                <option value="{{ c.id }}" {% if filters.company_id == c.id %}selected{% endif %}>{{ c.name }}</option>
-                {% endfor %}
-            </select>
+        <div class="relative" data-filter-menu data-filter-label="companies">
+            <label for="jobs-company-query" class="text-xs text-gray-500 block mb-1">Companies</label>
+            <details class="filter-dropdown relative">
+                <summary class="filter-dropdown-summary w-full border rounded-lg px-3 py-2 text-sm bg-white cursor-pointer focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <span data-filter-summary>
+                        {% if filters.company_ids %}{{ filters.company_ids | length }} selected{% elif filters.company_query %}{{ filters.company_query }}{% else %}All companies{% endif %}
+                    </span>
+                    <span aria-hidden="true" class="text-gray-400">▾</span>
+                </summary>
+                <div class="absolute z-50 mt-1 w-full sm:min-w-80 rounded-xl border bg-white shadow-xl p-3">
+                    <input id="jobs-company-query" type="search" name="company_query"
+                           value="{{ filters.company_query or '' }}"
+                           placeholder="Search or type AirBnb, Twilio"
+                           autocomplete="off" data-option-search
+                           class="live-filter-text w-full border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
+                    <p class="text-xs text-gray-500 mt-2">Choose several options or separate typed companies with commas.</p>
+                    <div class="max-h-64 overflow-y-auto mt-2 space-y-1" data-filter-options>
+                        {% for company in companies %}
+                        <label data-filter-option data-option-text="{{ company.name | lower }}"
+                               class="flex items-center justify-between gap-3 rounded-lg px-2 py-2 text-sm hover:bg-gray-50 cursor-pointer">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" name="company_id" value="{{ company.id }}"
+                                       aria-label="{{ company.name }}"
+                                       class="live-filter-instant rounded border-gray-300 text-primary focus:ring-primary"
+                                       data-option-label="{{ company.name }}"
+                                       {% if company.id in filters.company_ids %}checked{% endif %}>
+                                <span class="truncate">{{ company.name }}</span>
+                            </span>
+                            <span class="text-xs text-gray-400">{{ company.job_count | format_number }}</span>
+                        </label>
+                        {% endfor %}
+                        <p class="hidden px-2 py-3 text-xs text-gray-500" data-no-options>No matching company. The typed value will still be used.</p>
+                    </div>
+                </div>
+            </details>
+            <div class="flex flex-wrap gap-1 mt-1" data-selected-chips></div>
         </div>
     </div>
-    <div class="flex justify-end gap-2 mt-3">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mt-3">
+        <p id="filter-feedback" class="text-xs text-gray-500" role="status" aria-live="polite">
+            <span>Type naturally; results update without reloading the page.</span>
+            <span id="job-filter-loading" class="htmx-indicator ml-2">Updating…</span>
+        </p>
+        <div class="flex justify-end gap-2 w-full sm:w-auto">
         <a href="/jobs" class="px-3 py-1.5 text-xs text-gray-600 border rounded-lg hover:bg-gray-50">Clear</a>
-        <button type="submit" class="px-3 py-1.5 text-xs text-white bg-primary rounded-lg hover:bg-primary-dark">Filter</button>
+        <button type="submit" class="px-3 py-1.5 text-xs text-white bg-primary rounded-lg hover:bg-primary-dark whitespace-nowrap">Apply now</button>
+        </div>
     </div>
 </form>
 
-<!-- Job Table -->
-<div class="bg-white rounded-lg shadow-sm border overflow-hidden">
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-            <thead>
-                <tr class="border-b bg-gray-50">
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Title</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Company</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Location</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">Discovered</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y" id="job-table-body">
-                {% for job in jobs %}
-                <tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='/jobs/{{ job.id }}'">
-                    <td class="px-4 py-3">
-                        <p class="font-medium text-gray-900">{{ job.title }}</p>
-                        <p class="text-xs text-gray-500 sm:hidden">{{ job.company_name or "Unknown" }}</p>
-                    </td>
-                    <td class="px-4 py-3 text-gray-600 hidden sm:table-cell">{{ job.company_name or "Unknown" }}</td>
-                    <td class="px-4 py-3 text-gray-500 hidden md:table-cell">{{ job.location or "—" }}</td>
-                    <td class="px-4 py-3">
-                        {% set status_colors = {"new": "blue", "applied": "indigo", "interview": "emerald", "offer": "green", "rejected": "red"} %}
-                        <span class="px-2 py-0.5 text-xs rounded-full bg-{{ status_colors.get(job.status, 'gray') }}-100 text-{{ status_colors.get(job.status, 'gray') }}-700">
-                            {{ job.status | capitalize }}
-                        </span>
-                    </td>
-                    <td class="px-4 py-3 text-gray-400 text-xs hidden lg:table-cell">{{ job.discovered_date | timeago }}</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    <!-- Pagination -->
-    {% if pages > 1 %}
-    <div class="flex items-center justify-between px-4 py-3 border-t bg-gray-50">
-        <p class="text-xs text-gray-500">Page {{ page }} of {{ pages }}</p>
-        <div class="flex gap-1">
-            {% if page > 1 %}
-            <a href="?page={{ page - 1 }}{% if filters.status %}&status={{ filters.status }}{% endif %}{% if filters.source %}&source={{ filters.source }}{% endif %}{% if filters.company_id %}&company_id={{ filters.company_id }}{% endif %}{% if filters.search %}&search={{ filters.search }}{% endif %}"
-               class="px-3 py-1 text-xs border rounded hover:bg-white">&larr; Prev</a>
-            {% endif %}
-            {% if page < pages %}
-            <a href="?page={{ page + 1 }}{% if filters.status %}&status={{ filters.status }}{% endif %}{% if filters.source %}&source={{ filters.source }}{% endif %}{% if filters.company_id %}&company_id={{ filters.company_id }}{% endif %}{% if filters.search %}&search={{ filters.search }}{% endif %}"
-               class="px-3 py-1 text-xs border rounded hover:bg-white">Next &rarr;</a>
-            {% endif %}
-        </div>
-    </div>
-    {% endif %}
+<div id="job-results">
+    {% include "partials/jobs_results.html" %}
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/job_filters.js" defer></script>
 {% endblock %}

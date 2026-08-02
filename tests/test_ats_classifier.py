@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import httpx
 import pytest
@@ -16,7 +16,6 @@ from tools.ats_classifier import (
     _extract_ats_from_html,
     check_greenhouse,
     check_lever,
-    check_ashby,
     classify_company,
     generate_slugs,
     get_classification_report,
@@ -54,22 +53,19 @@ class TestGenerateSlugs:
         slugs = generate_slugs("Goldman Sachs")
         assert "goldmansachs" in slugs
         assert "goldman-sachs" in slugs
-        assert "goldman" in slugs
-        assert "gs" in slugs
+        assert "goldman_sachs" in slugs
 
-    def test_hints_come_first(self):
+    def test_no_company_specific_hints(self):
         slugs = generate_slugs("Meta")
-        assert slugs[0] == "facebook"
-        assert "meta" in slugs
+        assert slugs == ["meta"]
 
     def test_special_characters_removed(self):
         slugs = generate_slugs("De Shaw & Co.")
         # Should still generate valid slugs
-        assert all(c.isalnum() or c == "-" for s in slugs for c in s)
+        assert all(c.isalnum() or c in "-_" for s in slugs for c in s)
 
-    def test_case_insensitive_hints(self):
-        slugs = generate_slugs("HRT")
-        assert "hudsonrivertrading" in slugs
+    def test_case_insensitive_generation(self):
+        assert generate_slugs("HRT") == generate_slugs("hrt")
 
     def test_deduplicates(self):
         slugs = generate_slugs("Stripe")
@@ -164,45 +160,50 @@ class TestCheckLever:
 
 class TestClassifyCompany:
 
-    def test_greenhouse_match_stops_early(self):
-        """If Greenhouse matches, don't try Lever/Ashby/Workday."""
-        gh_data = {"jobs": [{"id": 1, "title": "SWE"}]}
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.json.return_value = gh_data
+    def test_greenhouse_match_uses_strict_safe_discovery(self):
+        def handler(request):
+            if request.url.host == "boards-api.greenhouse.io" and "/anthropic/" in request.url.path:
+                return httpx.Response(200, json={"jobs": []})
+            return httpx.Response(404)
 
-        client = AsyncMock(spec=httpx.AsyncClient)
-        client.get = AsyncMock(return_value=mock_resp)
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await classify_company(
+                    client, "Anthropic", resolver=lambda _host: ["93.184.216.34"]
+                )
 
-        result = asyncio.run(classify_company(client, "Anthropic"))
+        result = asyncio.run(run())
         assert result.ats_platform == "greenhouse"
         assert result.company_name == "Anthropic"
 
     def test_manual_url_override(self):
-        mock_resp = MagicMock()
-        mock_resp.status_code = 200
-        mock_resp.text = "<html><body>Jobs here</body></html>"
-        mock_resp.url = "https://example.com/careers"
+        def handler(request):
+            if request.url.host == "example.com":
+                return httpx.Response(200, text="<html><body>Jobs here</body></html>")
+            return httpx.Response(404)
 
-        client = AsyncMock(spec=httpx.AsyncClient)
-        client.get = AsyncMock(return_value=mock_resp)
+        async def run():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                return await classify_company(
+                    client, "TestCorp", manual_url="https://example.com/careers",
+                    resolver=lambda _host: ["93.184.216.34"],
+                )
 
-        result = asyncio.run(
-            classify_company(client, "TestCorp", manual_url="https://example.com/careers")
-        )
-        assert result.detection_method == "manual"
+        result = asyncio.run(run())
+        assert result.detection_method == "custom_career_page_detected"
         assert result.career_page_url == "https://example.com/careers"
         assert result.ats_platform == "custom"
 
     def test_unknown_when_nothing_matches(self):
-        mock_resp = MagicMock()
-        mock_resp.status_code = 404
+        async def run():
+            async with httpx.AsyncClient(
+                transport=httpx.MockTransport(lambda _request: httpx.Response(404))
+            ) as client:
+                return await classify_company(
+                    client, "ObscureCorp", resolver=lambda _host: ["93.184.216.34"]
+                )
 
-        client = AsyncMock(spec=httpx.AsyncClient)
-        client.get = AsyncMock(return_value=mock_resp)
-        client.post = AsyncMock(return_value=mock_resp)
-
-        result = asyncio.run(classify_company(client, "ObscureCorp"))
+        result = asyncio.run(run())
         assert result.ats_platform is None
         assert result.detection_method == "unknown"
 
@@ -213,7 +214,7 @@ class TestClassifyCompany:
 
 class TestSaveClassification:
 
-    def test_saves_to_db(self, conn):
+    def test_legacy_result_is_queued_as_unverified_hints(self, conn):
         add_company(conn, name="Anthropic", is_watchlist=True)
         result = ClassificationResult(
             company_name="Anthropic",
@@ -226,10 +227,12 @@ class TestSaveClassification:
         save_classification(conn, result)
 
         row = get_company_by_name(conn, "Anthropic")
-        assert row["ats_platform"] == "greenhouse"
-        assert row["ats_slug"] == "anthropic"
+        assert row["ats_platform"] is None
+        assert row["ats_slug"] is None
         assert row["career_page_url"] == "https://boards.greenhouse.io/anthropic"
-        assert row["last_verified"] is not None
+        assert row["last_verified"] is None
+        run = conn.execute("SELECT * FROM company_discovery_runs").fetchone()
+        assert run["status"] == "queued"
 
     def test_skips_unknown_company(self, conn):
         result = ClassificationResult(
@@ -249,6 +252,5 @@ class TestGetClassificationReport:
         add_company(conn, name="D", is_watchlist=True)  # no platform
 
         report = get_classification_report(conn)
-        assert len(report["greenhouse"]) == 2
-        assert len(report["lever"]) == 1
-        assert len(report["unknown"]) == 1
+        assert report["states"]["needs_input"] == 4
+        assert report["eligible_target_count"] == 0

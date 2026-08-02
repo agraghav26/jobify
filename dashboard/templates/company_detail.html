@@ -20,11 +20,11 @@
             </div>
         </div>
         <div class="flex gap-2">
-            <button hx-post="/api/companies/{{ company.id }}/classify"
-                    hx-swap="none"
-                    hx-on::after-request="if(event.detail.successful) window.location.reload()"
+            <button hx-post="/actions/companies/{{ company.id }}/discovery"
+                    hx-vals='{"mode":"reverify"}'
+                    hx-target="#company-feedback" hx-disabled-elt="this"
                     class="px-3 py-1.5 text-xs border rounded-lg hover:bg-gray-50">
-                Re-classify ATS
+                Reverify
             </button>
             {% if company.career_page_url %}
             <a href="{{ company.career_page_url }}" target="_blank" rel="noopener"
@@ -35,18 +35,22 @@
         </div>
     </div>
 
-    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6 text-sm">
+    <div class="grid grid-cols-2 md:grid-cols-5 gap-4 mt-6 text-sm">
         <div>
             <p class="text-gray-500">ATS Platform</p>
             <p class="text-gray-900 font-medium">{{ company.ats_platform or "Unknown" }}</p>
         </div>
         <div>
-            <p class="text-gray-500">ATS Slug</p>
-            <p class="text-gray-900 font-medium">{{ company.ats_slug or "—" }}</p>
+            <p class="text-gray-500">Board ID</p>
+            <p class="text-gray-900 font-medium">{{ company.discovery.accepted_target.board_id if company.discovery.accepted_target else "—" }}</p>
         </div>
         <div>
-            <p class="text-gray-500">Total Jobs</p>
-            <p class="text-gray-900 font-medium">{{ total_jobs | format_number }}</p>
+            <p class="text-gray-500">Open Jobs</p>
+            <p class="text-gray-900 font-medium">{{ company.open_job_count | format_number }}</p>
+        </div>
+        <div>
+            <p class="text-gray-500">Closed / Retained</p>
+            <p class="text-gray-900 font-medium">{{ company.closed_job_count | format_number }} / {{ company.job_count | format_number }}</p>
         </div>
         <div>
             <p class="text-gray-500">Last Verified</p>
@@ -62,11 +66,28 @@
     {% endif %}
 </div>
 
+<div id="company-feedback" class="mb-3"></div>
+{% include "partials/company_discovery_panel.html" %}
+
+<div class="bg-white rounded-lg shadow-sm border p-4 mb-6">
+    <h3 class="text-sm font-medium text-gray-700 mb-3">Company notes</h3>
+    <form hx-post="/actions/companies/{{ company.id }}/edit" hx-target="#company-feedback">
+        <input type="hidden" name="ats_platform" value="">
+        <input type="hidden" name="ats_slug" value="">
+        <input type="hidden" name="career_page_url" value="{{ company.career_page_url or '' }}">
+        <textarea name="notes" maxlength="4000" rows="3" class="w-full border rounded-lg px-3 py-2 text-sm">{{ company.notes or '' }}</textarea>
+        <button class="mt-2 px-3 py-2 text-sm border rounded-lg">Save notes</button>
+    </form>
+</div>
+
 <!-- Jobs at this company -->
 <div class="bg-white rounded-lg shadow-sm border overflow-hidden">
     <div class="flex items-center justify-between p-4 border-b">
-        <h3 class="text-sm font-medium text-gray-700">Jobs ({{ total_jobs }})</h3>
-        <a href="/jobs?company_id={{ company.id }}" class="text-xs text-primary hover:underline">View with filters &rarr;</a>
+        <h3 class="text-sm font-medium text-gray-700">Open Jobs ({{ total_jobs }})</h3>
+        <div class="flex gap-3">
+            {% if company.closed_job_count %}<a href="/jobs?company_id={{ company.id }}&source_state=closed_at_source" class="text-xs text-amber-700 hover:underline">Closed jobs</a>{% endif %}
+            <a href="/jobs?company_id={{ company.id }}" class="text-xs text-primary hover:underline">View with filters &rarr;</a>
+        </div>
     </div>
     <div class="divide-y">
         {% for job in jobs %}
@@ -77,10 +98,10 @@
                     <p class="text-xs text-gray-500">{{ job.location or "—" }}</p>
                 </div>
                 <div class="flex items-center gap-2">
-                    {% set status_colors = {"new": "blue", "applied": "indigo", "interview": "emerald", "offer": "green", "rejected": "red"} %}
-                    <span class="px-2 py-0.5 text-xs rounded-full bg-{{ status_colors.get(job.status, 'gray') }}-100 text-{{ status_colors.get(job.status, 'gray') }}-700">
+                    <span class="status-badge status-{{ job.status }}">
                         {{ job.status | capitalize }}
                     </span>
+                    <span class="source-state-badge source-state-open">Open at source</span>
                     <span class="text-xs text-gray-400">{{ job.discovered_date | timeago }}</span>
                 </div>
             </div>

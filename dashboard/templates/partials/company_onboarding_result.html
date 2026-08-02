@@ -1,0 +1,9 @@
+{% include "partials/feedback.html" %}
+{% if include_company_list %}
+    {% set oob = true %}
+    {% include "partials/company_list.html" %}
+{% endif %}
+{% if discovery and include_discovery_panel %}
+{% set discovery_oob = true %}
+{% include "partials/company_discovery_panel.html" %}
+{% endif %}

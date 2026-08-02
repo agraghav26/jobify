@@ -1,8 +1,5 @@
 """Tests for Phase 5 dashboard — DB enhancements, API routes, page routes."""
 
-import sqlite3
-from unittest.mock import patch, MagicMock
-
 import pytest
 
 from core.db import (
@@ -11,6 +8,7 @@ from core.db import (
     add_company,
     add_job,
     get_jobs_paginated,
+    get_job_location_facets,
     get_job_stats,
     get_company_by_id,
     get_companies_with_stats,
@@ -104,6 +102,24 @@ class TestGetJobsPaginated:
         result = get_jobs_paginated(seeded_conn, company_id=row["id"])
         assert result["total"] == 15
 
+    def test_filter_by_location(self, seeded_conn):
+        result = get_jobs_paginated(seeded_conn, location="remote")
+        assert result["total"] == 15
+        assert {job["location"] for job in result["jobs"]} == {"Remote"}
+
+    def test_filter_multiple_locations_uses_or(self, seeded_conn):
+        result = get_jobs_paginated(seeded_conn, locations=["Remote", "NYC"])
+        assert result["total"] == 20
+
+    def test_filter_multiple_companies_uses_or(self, seeded_conn):
+        company_ids = [
+            row["id"] for row in seeded_conn.execute(
+                "SELECT id FROM companies ORDER BY id"
+            ).fetchall()
+        ]
+        result = get_jobs_paginated(seeded_conn, company_ids=company_ids)
+        assert result["total"] == 20
+
     def test_search(self, seeded_conn):
         result = get_jobs_paginated(seeded_conn, search="Designer")
         assert result["total"] == 5
@@ -115,6 +131,24 @@ class TestGetJobsPaginated:
     def test_invalid_sort_falls_back(self, seeded_conn):
         result = get_jobs_paginated(seeded_conn, sort_by="DROP TABLE", per_page=5)
         assert len(result["jobs"]) == 5  # didn't crash
+
+
+def test_location_facets_split_multi_place_source_values(conn):
+    company_id = add_company(conn, name="Facet Co", is_watchlist=True)
+    add_job(
+        conn, source="greenhouse", source_scope="facet-co",
+        source_job_id="facet-job", title="Two-city role", company_id=company_id,
+        location="London, Dublin",
+    )
+    add_job(
+        conn, source="greenhouse", source_scope="facet-co",
+        source_job_id="facet-job-or", title="Two-city OR role", company_id=company_id,
+        location="London OR Dublin",
+    )
+    facets = {item["value"]: item["count"] for item in get_job_location_facets(conn)}
+    assert facets["London"] == 2
+    assert facets["Dublin"] == 2
+    assert "London OR Dublin" not in facets
 
 
 class TestGetJobStats:
@@ -195,7 +229,7 @@ class TestScrapeLog:
         assert history[0]["company_name"] == "Acme Corp"
         assert history[0]["jobs_found"] == 25
         assert history[0]["jobs_new"] == 5
-        assert history[0]["status"] == "completed"
+        assert history[0]["status"] == "succeeded"
 
     def test_limit(self, seeded_conn):
         acme_id = seeded_conn.execute(
@@ -247,6 +281,7 @@ def test_client(tmp_path):
 
     app.dependency_overrides[get_db] = _override_db
     client = TestClient(app)
+    client.jobify_db_file = db_file
     yield client
     app.dependency_overrides.clear()
 
@@ -277,6 +312,23 @@ class TestAPIJobs:
         data = resp.json()
         assert data["total"] == 6  # all are 'new'
 
+    def test_list_jobs_filter_location(self, test_client):
+        resp = test_client.get("/api/jobs?location=NYC")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["total"] == 1
+        assert data["jobs"][0]["location"] == "NYC"
+
+    def test_list_jobs_filter_repeated_locations(self, test_client):
+        resp = test_client.get("/api/jobs?location=Remote&location=NYC")
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 6
+
+    def test_list_jobs_filter_comma_companies(self, test_client):
+        resp = test_client.get("/api/jobs?company=TestCo%2COtherCo")
+        assert resp.status_code == 200
+        assert resp.json()["total"] == 6
+
     def test_get_single_job(self, test_client):
         resp = test_client.get("/api/jobs/1")
         assert resp.status_code == 200
@@ -295,7 +347,7 @@ class TestAPIJobs:
 
     def test_update_status_invalid(self, test_client):
         resp = test_client.patch("/api/jobs/1/status", json={"status": "bogus"})
-        assert resp.status_code == 400
+        assert resp.status_code == 422
 
     def test_job_stats(self, test_client):
         resp = test_client.get("/api/jobs/stats")
@@ -310,7 +362,64 @@ class TestAPIJobs:
         resp = test_client.post("/api/jobs/1/tailor", json={"resume_path": fixture})
         # Should get 503 since AI is not configured in test env
         assert resp.status_code == 503
-        assert "AI not configured" in resp.json()["detail"]
+        assert "AI_PROVIDER" in resp.json()["detail"]
+
+    def test_source_lifecycle_filters_detail_history_and_stats(self, test_client):
+        conn = get_connection(test_client.jobify_db_file)
+        update_job_status(conn, 1, "applied")
+        scrape_id = conn.execute(
+            """INSERT INTO scrape_log (
+                   company_id, platform, source_scope, started_at, finished_at,
+                   status, snapshot_at, reconciliation_status
+               ) VALUES (1, 'greenhouse', 'testco', '2026-08-02T10:00:00+00:00',
+                         '2026-08-02T10:00:01+00:00', 'succeeded',
+                         '2026-08-02T10:00:00+00:00', 'reconciled')"""
+        ).lastrowid
+        conn.execute(
+            """UPDATE jobs SET source_state='closed_at_source',
+                   closed_at_source_at='2026-08-02T10:00:00+00:00'
+               WHERE id=1"""
+        )
+        conn.execute(
+            """INSERT INTO job_source_state_events (
+                   job_id, scrape_run_id, from_state, to_state, occurred_at
+               ) VALUES (1, ?, 'open', 'closed_at_source',
+                         '2026-08-02T10:00:00+00:00')""",
+            (scrape_id,),
+        )
+        conn.close()
+
+        assert test_client.get("/api/jobs").json()["total"] == 5
+        closed = test_client.get(
+            "/api/jobs", params={"source_state": "closed_at_source"}
+        ).json()
+        assert closed["total"] == 1
+        assert closed["jobs"][0]["id"] == 1
+        assert test_client.get("/api/jobs?source_state=all").json()["total"] == 6
+        assert test_client.get("/api/jobs?source_state=invalid").status_code == 422
+
+        detail = test_client.get("/api/jobs/1").json()
+        assert detail["source_state"] == "closed_at_source"
+        assert detail["source_state_history"][0]["to_state"] == "closed_at_source"
+        stats = test_client.get("/api/jobs/stats").json()
+        assert stats["total"] == 6
+        assert stats["open_at_source"] == 5
+        assert stats["closed_at_source"] == 1
+        assert stats["open_new"] == 5
+        assert stats["tracked_applications"] == 1
+
+        jobs_page = test_client.get("/jobs")
+        assert "Engineer 0" not in jobs_page.text
+        closed_page = test_client.get("/jobs?source_state=closed_at_source")
+        assert "Engineer 0" in closed_page.text
+        assert "Closed at source" in closed_page.text
+        assert test_client.get("/jobs?source_state=invalid").status_code == 400
+        detail_page = test_client.get("/jobs/1")
+        assert "portal page may no longer be available" in detail_page.text
+        assert "Source availability history" in detail_page.text
+        pipeline = test_client.get("/")
+        assert "Engineer 0" in pipeline.text
+        assert "Closed at source" in pipeline.text
 
 
 # ---------------------------------------------------------------------------
@@ -336,22 +445,54 @@ class TestAPICompanies:
 
     def test_add_company(self, test_client):
         resp = test_client.post("/api/companies", json={"name": "NewCo"})
-        assert resp.status_code == 200
+        assert resp.status_code == 202
         assert resp.json()["name"] == "NewCo"
 
     def test_add_duplicate_company(self, test_client):
         resp = test_client.post("/api/companies", json={"name": "TestCo"})
-        assert resp.status_code == 409
+        assert resp.status_code == 200
+        assert resp.json()["action"] == "existing"
 
     def test_remove_company(self, test_client):
         resp = test_client.delete("/api/companies/1")
         assert resp.status_code == 200
-        assert resp.json()["removed"] is True
+        assert resp.json()["paused"] is True
 
     def test_update_company(self, test_client):
         resp = test_client.patch("/api/companies/1", json={"notes": "Updated"})
-        assert resp.status_code == 200
+        assert resp.status_code == 202
         assert "notes" in resp.json()["updated"]
+
+    def test_discovery_contract_and_summary(self, test_client):
+        detail = test_client.get("/api/companies/1/discovery")
+        assert detail.status_code == 200
+        body = detail.json()
+        assert {
+            "state", "reason_code", "progress", "accepted_target",
+            "proposed_target", "scrape_eligible", "next_actions", "registry_sync",
+        } <= set(body)
+        summary = test_client.get("/api/companies/discovery/summary")
+        assert summary.status_code == 200
+        assert "eligible_target_count" in summary.json()
+
+    def test_discovery_rejects_obvious_ssrf_and_scrape_fails_closed(self, test_client):
+        unsafe = test_client.post(
+            "/api/companies/1/discovery",
+            json={"career_page_url": "http://127.0.0.1/private"},
+        )
+        assert unsafe.status_code == 422
+        scrape = test_client.post("/api/scrape", json={"company_id": 1})
+        assert scrape.status_code == 409
+
+    def test_bulk_discovery_reports_categories(self, test_client):
+        response = test_client.post(
+            "/api/companies/discovery/bulk", json={"include_unsupported": False}
+        )
+        assert response.status_code == 202
+        assert {
+            "queued", "already_active", "skipped_ready",
+            "skipped_unsupported", "skipped_paused",
+        } == set(response.json())
 
 
 # ---------------------------------------------------------------------------
@@ -365,11 +506,11 @@ class TestAPIScraper:
         assert resp.status_code == 200
         assert "history" in resp.json()
 
-    @patch("scrapers.run_scraper._get_scrapeable_companies", return_value=[])
-    def test_trigger_scrape_no_targets(self, mock_get, test_client):
+    def test_trigger_scrape_no_targets(self, test_client):
         resp = test_client.post("/api/scrape", json={})
         assert resp.status_code == 200
-        assert resp.json()["results"] == []
+        assert resp.json()["request"]["status"] == "succeeded"
+        assert resp.json()["queued_count"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -387,6 +528,19 @@ class TestPages:
         resp = test_client.get("/jobs")
         assert resp.status_code == 200
         assert "Jobs" in resp.text
+
+    def test_jobs_page_location_filter(self, test_client):
+        resp = test_client.get("/jobs?location=NYC")
+        assert resp.status_code == 200
+        assert "Designer" in resp.text
+        assert "Engineer 0" not in resp.text
+        assert 'name="location" value="NYC"' in resp.text
+        assert "1 selected" in resp.text
+
+    def test_jobs_page_rejects_invalid_sort(self, test_client):
+        resp = test_client.get("/jobs?sort_by=not-a-real-field")
+        assert resp.status_code == 400
+        assert resp.json()["detail"] == "Invalid sort field"
 
     def test_job_detail_page(self, test_client):
         resp = test_client.get("/jobs/1")

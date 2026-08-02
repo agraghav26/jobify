@@ -1,0 +1,65 @@
+<!-- Job Table -->
+<div class="bg-white rounded-lg shadow-sm border overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm" aria-describedby="filter-feedback">
+            <thead>
+                <tr class="border-b bg-gray-50">
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Title</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">Company</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Location</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Status</th>
+                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">Discovered</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y" id="job-table-body">
+                {% for job in jobs %}
+                <tr class="hover:bg-gray-50">
+                    <td class="px-4 py-3">
+                        <a href="/jobs/{{ job.id }}?return_to={{ current_jobs_url | urlencode }}"
+                           class="font-medium text-gray-900 hover:text-primary focus:outline focus:outline-2 focus:outline-primary">{{ job.title }}</a>
+                        <p class="text-xs text-gray-500 sm:hidden">{{ job.company_name or "Unknown" }}</p>
+                        <span class="source-badge">{{ job.source }} · {{ job.source_scope }}</span>
+                        {% if job.source_state == "closed_at_source" %}
+                        <span class="source-state-badge source-state-closed">Closed at source</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-gray-600 hidden sm:table-cell">{{ job.company_name or "Unknown" }}</td>
+                    <td class="px-4 py-3 text-gray-500 hidden md:table-cell">{{ job.location or "—" }}</td>
+                    <td class="px-4 py-3">
+                        <span class="status-badge status-{{ job.status }}">
+                            {{ job.status | capitalize }}
+                        </span>
+                    </td>
+                    <td class="px-4 py-3 text-gray-400 text-xs hidden lg:table-cell">{{ job.discovered_date | timeago }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if not jobs %}
+    <div class="p-10 text-center">
+        <p class="text-sm text-gray-600">No jobs match these filters.</p>
+        <a href="/jobs" class="text-xs text-primary hover:underline mt-2 inline-block">Clear filters</a>
+    </div>
+    {% endif %}
+
+    {% if pages > 1 %}
+    <div class="flex items-center justify-between px-4 py-3 border-t bg-gray-50">
+        <p class="text-xs text-gray-500">Page {{ page }} of {{ pages }}</p>
+        <div class="flex gap-1">
+            {% if previous_url %}
+            <a href="{{ previous_url }}" hx-get="{{ previous_action_url }}"
+               hx-target="#job-results" hx-swap="innerHTML"
+               hx-indicator="#job-filter-loading" hx-sync="#job-filter-form:replace"
+               class="px-3 py-1 text-xs border rounded hover:bg-white">&larr; Prev</a>
+            {% endif %}
+            {% if next_url %}
+            <a href="{{ next_url }}" hx-get="{{ next_action_url }}"
+               hx-target="#job-results" hx-swap="innerHTML"
+               hx-indicator="#job-filter-loading" hx-sync="#job-filter-form:replace"
+               class="px-3 py-1 text-xs border rounded hover:bg-white">Next &rarr;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>

@@ -1,169 +1,66 @@
 # Jobify
 
-Personal job search automation agent that catches jobs you miss from company career pages and LinkedIn.
+Jobify is a local, single-user job-search inbox for Greenhouse and Lever career boards. It preserves every source occurrence by `(source, source_scope, source_job_id)`, provides a localhost dashboard for review and application tracking, and can optionally tailor a resume through Anthropic, OpenAI, or a keyless local Ollama model.
 
-## Current Status
+Phase 5.4 adds durable scraping, elapsed-time scheduling, and new-job notifications. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule starts disabled, defaults to four hours, and waits one full interval when enabled. The dashboard inbox receives only newly inserted jobs confirmed by a complete authoritative snapshot. Optional Telegram digests are disabled unless the enable flag, token, and chat ID are all present.
 
-**Phase 5** — Dashboard (complete)
+Phase 5.3 company discovery remains the sole admission authority. Enter only a company name: Jobify queues background probes, retains explainable evidence, and marks the company scrape-ready only after an exact Greenhouse or Lever Board ID passes strict endpoint verification. Workday, Ashby, custom, and other sources stay visible as unsupported. Discovery never starts a scrape and never changes jobs.
 
-Phases 1-5 complete. AI client with provider dispatch (Anthropic, OpenAI, Ollama), resume tailoring CLI, dashboard with Kanban board + job/company management + scrape triggers, 77 companies classified, ~4,651 jobs scraped.
-177 tests passing.
+Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Scheduling, notifications, and additional ATS ingestion adapters remain planned for later phases.
 
-## Prerequisites
+## Quick start
 
-- Python 3.10+
-- git
-
-## Setup
+Requirements: Python 3.10 or 3.13, Node.js 20+, npm, and SQLite 3.
 
 ```bash
-# 1. Clone the repo
-git clone <repo-url>
-cd jobify
-
-# 2. Set up the virtual environment
 make setup
-
-# 3. Configure secrets
 cp .env.example .env
-# Edit .env — fill in API keys (optional, AI features disabled gracefully without them)
-
-# 4. Fill in your job search preferences
 cp user_profile.example.yaml user_profile.yaml
-# Edit user_profile.yaml — target roles, location, salary, dealbreakers
-
-# 5. Add your target companies (one per line)
-cp companies.example.txt companies.txt
-# Edit companies.txt — add your target companies
-
-# 6. Load companies into the database
-make sync-companies
-
-# 7. Detect which ATS each company uses
-make classify-ats
-```
-
-## Usage
-
-```bash
-# Run tests
-make test
-
-# Start the dashboard (port 8000)
+cp company_registry.example.yaml company_registry.yaml
+make rebuild-db                         # safe dry-run
+make rebuild-db ARGS=--confirm-rebuild # only when replacing an existing DB
 make dashboard
-
-# Start the scraper/scheduler
-make scraper
-
-# Start both dashboard and scraper
-make run
-
-# Stop all background processes
-make stop
-
-# Run one-off scrape of all companies
-make scrape
-
-# Tailor a resume for a job
-make tailor-resume ARGS="--resume resume.docx --job-id 42"
 ```
 
-### Scraping Jobs
+Open <http://127.0.0.1:8000>. AI is optional. Anthropic/OpenAI require an API key and model; Ollama requires only a model and reachable local server.
+
+On the first Phase 5.4 startup, an existing versioned database is migrated automatically to schema v4. Jobify locks the database, re-reads its version, creates one verified online backup, applies the entire pending migration chain in one transaction, verifies every retained table/column hash (including legitimate Phase 5.3 history), and restores the backup if post-commit verification fails. The v4 schedule is disabled and no request or notification history is fabricated. Do not use `rebuild-db` as an upgrade path.
+
+The dashboard is the normal day-to-day interface: manage companies, run a scrape,
+browse/filter jobs, update application status, inspect history, and tailor a resume.
+The terminal is not a second Jobify product. Its commands start the local server or
+provide setup, recovery, testing, diagnostics, and optional headless scraping for
+automation. A normal user can start with `make dashboard` and perform routine work in
+the browser.
+
+The Jobs page defaults to source-open opportunities. Choose **Closed** to inspect retained portal closures or **All retained** to see both. Closed applied/interview/offer/rejected jobs remain usable in Pipeline, and direct job detail always shows preserved workflow controls, source timestamps, and close/reopen history.
+
+Company discovery states are `discovering`, `ready_to_scrape`, `unsupported`, `needs_input`, and `failed`. Only active `ready_to_scrape` companies with protected exact-scope proof can be scraped. If discovery cannot resolve a company, add an optional career URL or advanced platform/Board ID hint; hints still require endpoint verification. A newly verified Board ID that conflicts with the accepted one requires an explicit **Use new Board ID** or **Keep current Board ID** decision.
+
+SQLite is operational authority. `company_registry.yaml` remains a version-1 configuration mirror through a transactional outbox. A changed external YAML file enters conflict instead of being overwritten; use the company-sync CLI's explicit dry-run resolution modes to choose SQLite or YAML.
+
+Common commands:
 
 ```bash
-# Scrape all Greenhouse + Lever companies
-make scrape
-
-# Scrape only one platform
-python -m scrapers.run_scraper --platform greenhouse
-
-# Scrape a single company
-python -m scrapers.run_scraper --company "Anthropic"
+make check
+make test
+make smoke-test       # read-only live Greenhouse + Lever requests
+make discovery-smoke-test ARGS='--company "Example" --platform greenhouse --board-id example'
+make docs-check       # validate every Mermaid diagram
+make scrape           # durable manual scrape; waits by default
+make scrape ARGS="--company 'Example' --no-wait"
+make scheduler ARGS="status"
+make scheduler ARGS="enable --interval-minutes 240 --timezone Asia/Kolkata"
+make scheduler ARGS="worker"   # optional foreground worker
+make dashboard        # production-style localhost server
+make dashboard-dev    # localhost server with reload
 ```
 
-### Company Management
+`company_registry.yaml`, `user_profile.yaml`, `.env`, databases, logs, and backups are private/ignored. `companies.txt` remains supported only as a deprecated name-import format.
 
-```bash
-# Sync companies.txt with the database
-make sync-companies
+The maintained documentation set is:
 
-# Add or remove a single company
-python -m tools.company_sync --add "NewCorp"
-python -m tools.company_sync --remove "OldCorp"
-
-# Classify ATS for all unclassified companies
-make classify-ats
-
-# Manually set a company's career page URL
-python -m tools.ats_classifier --company "XYZ" --url "https://xyz.com/careers"
-
-# View current ATS classification results
-python -m tools.ats_classifier --show
-```
-
-### Resume Tailoring
-
-Requires `AI_PROVIDER` and `AI_API_KEY` in `.env`. Without them, all non-AI features still work — AI features show a clear "not configured" message.
-
-```bash
-# Tailor resume for a job from the database
-python -m features.resume_tailor --resume resume.docx --job-id 42
-
-# Tailor resume using a job description file
-python -m features.resume_tailor --resume resume.docx --job-text jd.txt
-
-# Pipe job description from stdin
-cat jd.txt | python -m features.resume_tailor --resume resume.txt --job-text -
-
-# Save output to a file
-python -m features.resume_tailor --resume resume.docx --job-id 42 --output tailored.md
-```
-
-## Phase Roadmap
-
-| Phase | Name | Status |
-|-------|------|--------|
-| 1 | Skeleton + Foundation | Done |
-| 2 | ATS Classification Utility | Done |
-| 3 | Career Page Scrapers (Greenhouse + Lever) | Done |
-| 4 | Resume Tailoring (AI + CLI) | Done |
-| 5 | Dashboard (wired to live data) | Done |
-| 6 | Scheduler + LinkedIn Public Job Search Scraper | Planned |
-| 7 | Workday + Other ATS Scrapers | Planned |
-| 8 | Email Alert Parsing (safety net) | Planned |
-| 9 | Referral Finder + LinkedIn Auth | Planned |
-| 10 | Telegram Notifications | Planned |
-| 11 | Recruiter Connection Requests | Planned |
-| 12 | Naukri Direct Scraper | Planned |
-| 13 | InstaHyre Scraper | Planned |
-| 14 | HR & Interview Prep | Planned |
-
-## Project Structure
-
-```
-core/           Core modules (config, database, AI client, logging)
-scrapers/       Job scrapers per ATS platform + CLI runner
-tools/          Standalone utilities (company sync, ATS classifier)
-features/       AI-powered features (resume tailoring)
-notifications/  Telegram bot, email alert parser (planned)
-dashboard/      FastAPI web dashboard + JSON API + Jinja2 templates
-tests/          Test suite with fixtures (177 tests)
-```
-
-## Example Files
-
-The repo includes example/template files for easy onboarding:
-
-| File | Purpose | Copy to |
-|------|---------|---------|
-| `.env.example` | Environment variables (API keys, DB path) | `.env` |
-| `user_profile.example.yaml` | Job search preferences template | `user_profile.yaml` |
-| `companies.example.txt` | Company watchlist format example | `companies.txt` |
-
-## Contributing
-
-This project is currently in active personal use. Contributing guidelines will be added when the project is ready for open source release.
-
-## License
-
-TBD
+- [docs/JOBIFY_GUIDE.md](docs/JOBIFY_GUIDE.md): canonical product behavior and architecture.
+- [docs/STATUS.md](docs/STATUS.md): current implementation state, verification, and next batch.
+- [docs/DECISIONS.md](docs/DECISIONS.md): important decisions and their rationale.
+- [PROJECT.md](PROJECT.md): original vision, not a current implementation contract.

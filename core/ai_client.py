@@ -6,7 +6,7 @@ Three-tier model design:
   - fast: cheap model for scoring, classification, message drafting
   - none: no API key configured, features disabled gracefully
 
-Provider dispatch supports: anthropic, openai, ollama, gemini (stub).
+Provider dispatch supports: anthropic, openai, and keyless local Ollama.
 SDK imports happen inside dispatch methods so missing packages don't
 crash the module — only the provider you actually use needs to be installed.
 """
@@ -33,8 +33,8 @@ class AIClient:
 
     def __init__(self, config, *, api_key: str | None = None, db_path: str | None = None):
         self.config = config
-        self._api_key = api_key or config.ai_api_key
-        self._db_path = db_path
+        self._api_key = api_key if api_key is not None else config.ai_api_key
+        self._db_path = db_path or config.db_path
 
     # ------------------------------------------------------------------
     # Central dispatch
@@ -58,19 +58,22 @@ class AIClient:
             AINotConfiguredError: If AI_PROVIDER or AI_API_KEY is not set.
             AICallError: If the provider call fails.
         """
-        if not self.config.is_ai_configured():
-            raise AINotConfiguredError(
-                "AI not configured. Set AI_PROVIDER and AI_API_KEY in .env"
-            )
+        provider = self.config.ai_provider
+        if provider not in {"anthropic", "openai", "ollama"}:
+            if provider:
+                raise AICallError(
+                    f"Unsupported AI provider: '{provider}'. "
+                    "Supported: anthropic, openai, ollama"
+                )
+            raise AINotConfiguredError("AI_PROVIDER is not configured")
+        configuration_error = self.config.ai_configuration_error(
+            tier=tier, api_key_override=self._api_key
+        )
+        if configuration_error:
+            raise AINotConfiguredError(configuration_error)
 
         model = self.config.get_model(tier)
-        if not model:
-            raise AINotConfiguredError(
-                f"No model configured for tier '{tier}'. "
-                f"Set AI_MODEL_QUALITY or AI_MODEL_FAST in .env"
-            )
-
-        provider = self.config.ai_provider
+        assert model is not None
         logger.info("AI call: function=%s, tier=%s, model=%s, provider=%s",
                      function_name, tier, model, provider)
 
@@ -78,7 +81,6 @@ class AIClient:
             "anthropic": self._dispatch_anthropic,
             "openai": self._dispatch_openai,
             "ollama": self._dispatch_ollama,
-            "gemini": self._dispatch_gemini,
         }
 
         handler = dispatch.get(provider)
@@ -157,13 +159,6 @@ class AIClient:
             )
         except httpx.HTTPError as e:
             raise AICallError(f"Ollama error: {e}") from e
-
-    def _dispatch_gemini(self, prompt: str, model: str) -> tuple[str, int, int]:
-        """Gemini provider — not yet implemented."""
-        raise AICallError(
-            "Gemini provider not yet supported. "
-            "Use anthropic, openai, or ollama instead."
-        )
 
     # ------------------------------------------------------------------
     # DB logging

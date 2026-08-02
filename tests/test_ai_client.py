@@ -170,6 +170,18 @@ class TestOpenAIProvider:
 class TestOllamaProvider:
     """Test Ollama provider dispatch with mocked httpx."""
 
+    def test_call_is_configured_without_dummy_key(self, tmp_path):
+        env_file = tmp_path / ".env"
+        env_file.write_text(
+            "AI_PROVIDER=ollama\nAI_MODEL_QUALITY=llama3\n"
+            "OLLAMA_BASE_URL=http://localhost:11434\n"
+        )
+        config = Config(env_path=str(env_file), profile_path=str(tmp_path / "x.yaml"))
+        client = AIClient(config)
+        with patch.object(client, "_dispatch_ollama", return_value=("local", 1, 1)):
+            with patch.object(client, "_log_to_db"):
+                assert client._call("hello", tier="quality") == "local"
+
     def test_dispatch_calls_httpx(self, tmp_path):
         env_file = tmp_path / ".env"
         env_file.write_text(
@@ -205,14 +217,6 @@ class TestOllamaProvider:
                 client._dispatch_ollama("hello", "llama3")
 
 
-class TestGeminiStub:
-    """Gemini is not yet supported — should raise AICallError."""
-
-    def test_dispatch_raises(self, configured_client):
-        with pytest.raises(AICallError, match="Gemini provider not yet supported"):
-            configured_client._dispatch_gemini("hello", "gemini-pro")
-
-
 class TestUnsupportedProvider:
     """Unknown provider should raise AICallError."""
 
@@ -244,6 +248,11 @@ class TestBYOK:
 
     def test_config_key_used_when_no_override(self, configured_client):
         assert configured_client._api_key == "sk-test-fake"
+
+    def test_blank_override_is_rejected(self, configured_client):
+        client = AIClient(configured_client.config, api_key="")
+        with pytest.raises(AINotConfiguredError, match="AI_API_KEY"):
+            client._call("test", tier="quality")
 
 
 class TestPromptBuilding:

@@ -1,43 +1,58 @@
-.PHONY: setup test smoke-test sync-companies classify-ats scrape tailor-resume dashboard scraper run stop
+VENV ?= venv
+PYTHON := $(VENV)/bin/python
+PIP := $(VENV)/bin/pip
 
-# --- Setup ---
+.PHONY: setup assets check test docs-check smoke-test discovery-smoke-test sync-companies classify-ats scrape scheduler tailor-resume dashboard dashboard-dev rebuild-db
+
 setup:
-	python3 -m venv venv && . venv/bin/activate && pip install -r requirements.txt
+	python3 -m venv $(VENV)
+	$(PIP) install --upgrade pip
+	$(PIP) install -r requirements.txt -r requirements-dev.txt
+	$(PYTHON) -m playwright install chromium
+	npm ci
+	$(MAKE) assets
 
-# --- Testing ---
+assets:
+	npm run assets
+
+check:
+	$(PYTHON) -m ruff check core dashboard features notifications scrapers tools tests
+	$(PYTHON) -m compileall -q core dashboard features notifications scrapers tools
+
 test:
-	. venv/bin/activate && python -m pytest tests/ -v
+	$(PYTHON) -m pytest -q
+
+docs-check:
+	$(PYTHON) -m tools.validate_mermaid
 
 smoke-test:
-	. venv/bin/activate && python -m scrapers.smoke_test
+	$(PYTHON) -m scrapers.smoke_test
 
-# --- Company Management ---
+discovery-smoke-test:
+	$(PYTHON) -m tools.discovery_smoke_test $(ARGS)
+
 sync-companies:
-	. venv/bin/activate && python -m tools.company_sync
+	@echo "companies.txt is deprecated; prefer company_registry.yaml."
+	$(PYTHON) -m tools.company_sync
 
 classify-ats:
-	. venv/bin/activate && python -m tools.ats_classifier
+	$(PYTHON) -m tools.ats_classifier
 
 scrape:
-	. venv/bin/activate && python -m scrapers.run_scraper
+	$(PYTHON) -m scrapers.run_scraper $(ARGS)
+
+scheduler:
+	$(PYTHON) -m scrapers.scheduler $(ARGS)
 
 tailor-resume:
-	. venv/bin/activate && python -m features.resume_tailor $(ARGS)
+	$(PYTHON) -m features.resume_tailor $(ARGS)
 
-# --- Processes ---
 dashboard:
-	. venv/bin/activate && uvicorn dashboard.app:app --reload --port 8000
+	$(PYTHON) -m uvicorn dashboard.app:app --host 127.0.0.1 --port 8000
 
-scraper:
-	. venv/bin/activate && python -m scrapers.scheduler
+dashboard-dev:
+	$(PYTHON) -m uvicorn dashboard.app:app --host 127.0.0.1 --port 8000 --reload
 
-run:
-	@mkdir -p .pids
-	$(MAKE) dashboard & echo $$! > .pids/dashboard.pid
-	$(MAKE) scraper & echo $$! > .pids/scraper.pid
-	@echo "Dashboard and scraper started. Use 'make stop' to kill both."
-
-stop:
-	@for f in .pids/*.pid; do [ -f "$$f" ] && kill $$(cat "$$f") 2>/dev/null; done
-	@rm -f .pids/*.pid
-	@echo "All processes stopped."
+# Dry-run by default. To execute: make rebuild-db ARGS=--confirm-rebuild
+rebuild-db:
+	$(PYTHON) -m tools.rebuild_db $(ARGS)

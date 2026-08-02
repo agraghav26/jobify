@@ -1,0 +1,18 @@
+<div class="overflow-x-auto">
+    <table class="w-full text-sm">
+        <thead><tr class="text-left text-xs text-gray-500 border-b"><th class="py-2">Origin</th><th>Status</th><th>Progress</th><th>Results</th><th>Requested</th></tr></thead>
+        <tbody>
+        {% for item in requests %}
+        <tr class="border-b last:border-0">
+            <td class="py-2 capitalize">{{ item.trigger | replace('_', ' ') }}</td>
+            <td class="capitalize">{{ item.status | replace('_', ' ') }}</td>
+            <td>{{ item.progress.completed }}/{{ item.progress.requested }}</td>
+            <td>{{ item.totals.new_added }} new · {{ item.totals.error_count }} errors</td>
+            <td>{{ item.requested_at | timeago }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="py-6 text-center text-gray-500">No scrape requests yet.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>

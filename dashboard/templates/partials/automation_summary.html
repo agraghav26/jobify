@@ -1,0 +1,13 @@
+<section id="automation-summary" class="bg-white border rounded-lg shadow-sm p-4"
+         {% if automation_oob is defined and automation_oob %}hx-swap-oob="outerHTML"{% else %}hx-get="/actions/automation/summary" hx-trigger="every 5s" hx-swap="outerHTML"{% endif %}>
+    <h2 class="font-semibold text-gray-900 mb-3">Worker and queue</h2>
+    <dl class="grid grid-cols-2 gap-3 text-sm">
+        <div><dt class="text-gray-500">Eligible targets</dt><dd class="font-semibold">{{ automation.eligible_target_count }}</dd></div>
+        <div><dt class="text-gray-500">Excluded targets</dt><dd class="font-semibold">{{ automation.excluded_target_count }}</dd></div>
+        <div><dt class="text-gray-500">Queued</dt><dd class="font-semibold">{{ automation.queue.queued }}</dd></div>
+        <div><dt class="text-gray-500">Running</dt><dd class="font-semibold">{{ automation.queue.running }}</dd></div>
+        <div><dt class="text-gray-500">Retry wait</dt><dd class="font-semibold">{{ automation.queue.retry_wait }}</dd></div>
+        <div><dt class="text-gray-500">Worker</dt><dd class="font-semibold capitalize">{{ automation.worker.state }}</dd></div>
+    </dl>
+    <p class="text-xs text-gray-500 mt-3">Last successful request: {{ automation.last_successful_run_at | timeago }}</p>
+</section>

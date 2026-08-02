@@ -1,55 +1,60 @@
-"""
-Greenhouse ATS career page scraper.
-
-Scrapes all job postings for companies using Greenhouse via their
-public boards API. One scraper covers all Greenhouse companies
-in the watchlist.
-
-API: https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true
-"""
+"""Greenhouse public job-board adapter."""
 
 from __future__ import annotations
 
-import httpx
+import html
+import re
 
-from core.logger import get_logger
-from scrapers.base_scraper import BaseScraper, JobData
+from bs4 import BeautifulSoup
 
-logger = get_logger(__name__)
+from core.ats_contracts import endpoint_url, validate_greenhouse_envelope
+from scrapers.base_scraper import BaseScraper, JobData, SourceSnapshot
 
-API_BASE = "https://boards-api.greenhouse.io/v1/boards"
+
+def normalize_greenhouse_description(value: str | None) -> str | None:
+    """Decode escaped markup and preserve readable paragraph/list breaks."""
+    if not value:
+        return None
+    decoded = html.unescape(value)
+    soup = BeautifulSoup(decoded, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    for br in soup.find_all("br"):
+        br.replace_with("\n")
+    for item in soup.find_all("li"):
+        item.insert_before("\n• ")
+        item.append("\n")
+    for block in soup.find_all(["p", "div", "section", "h1", "h2", "h3", "h4"]):
+        block.insert_before("\n")
+        block.append("\n")
+    text = soup.get_text(" ")
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r" *\n *", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.strip() or None
 
 
 class GreenhouseScraper(BaseScraper):
-    """Scraper for Greenhouse ATS public boards API."""
-
     platform = "greenhouse"
 
-    async def fetch_jobs(self, slug: str) -> list[dict]:
-        """Fetch all jobs from Greenhouse boards API with full descriptions."""
-        url = f"{API_BASE}/{slug}/jobs"
-        resp = await self.client.get(url, params={"content": "true"})
-        resp.raise_for_status()
-        data = resp.json()
-        jobs = data.get("jobs", [])
-        if not isinstance(jobs, list):
-            return []
-        return jobs
+    async def fetch_jobs(self, slug: str) -> SourceSnapshot:
+        response = await self.get_with_retry(
+            endpoint_url("greenhouse", slug), params={"content": "true"}
+        )
+        data = response.json()
+        jobs = validate_greenhouse_envelope(data)
+        return SourceSnapshot(jobs, is_complete=True, snapshot_at=self.snapshot_now())
 
     def parse_job(self, raw: dict) -> JobData:
-        """Parse a Greenhouse job dict into normalized JobData."""
         job_id = raw["id"]
-        title = raw.get("title", "")
-        location = raw.get("location", {}).get("name") if raw.get("location") else None
-        url = raw.get("absolute_url")
-        description = raw.get("content")
-        posted_date = raw.get("updated_at")
-
+        title = str(raw.get("title") or "").strip()
+        location_data = raw.get("location") or {}
+        location = location_data.get("name") if isinstance(location_data, dict) else None
         return JobData(
-            source_job_id=str(job_id),
+            source_job_id=str(job_id).strip(),
             title=title,
             location=location,
-            description=description,
-            job_url=url,
-            posted_date=posted_date,
+            description=normalize_greenhouse_description(raw.get("content")),
+            job_url=raw.get("absolute_url"),
+            posted_date=raw.get("first_published") or raw.get("updated_at"),
         )

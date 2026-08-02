@@ -3,18 +3,22 @@
 
 {% block content %}
 <!-- Stats Cards -->
-<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-8">
+<div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
     <div class="bg-white rounded-lg shadow-sm border p-4">
-        <p class="text-xs text-gray-500 uppercase tracking-wide">Total Jobs</p>
-        <p class="text-2xl font-bold text-gray-900 mt-1">{{ stats.get('total', 0) | format_number }}</p>
+        <p class="text-xs text-gray-500 uppercase tracking-wide">Open Opportunities</p>
+        <p class="text-2xl font-bold text-gray-900 mt-1">{{ stats.get('open_at_source', 0) | format_number }}</p>
     </div>
     <div class="bg-white rounded-lg shadow-sm border p-4">
-        <p class="text-xs text-gray-500 uppercase tracking-wide">New</p>
-        <p class="text-2xl font-bold text-blue-600 mt-1">{{ stats.get('new', 0) | format_number }}</p>
+        <p class="text-xs text-gray-500 uppercase tracking-wide">Tracked Applications</p>
+        <p class="text-2xl font-bold text-blue-600 mt-1">{{ stats.get('tracked_applications', 0) | format_number }}</p>
     </div>
     <div class="bg-white rounded-lg shadow-sm border p-4">
         <p class="text-xs text-gray-500 uppercase tracking-wide">Applied</p>
         <p class="text-2xl font-bold text-indigo-600 mt-1">{{ stats.get('applied', 0) | format_number }}</p>
+    </div>
+    <div class="bg-white rounded-lg shadow-sm border p-4">
+        <p class="text-xs text-gray-500 uppercase tracking-wide">Closed at Source</p>
+        <p class="text-2xl font-bold text-amber-700 mt-1">{{ stats.get('closed_at_source', 0) | format_number }}</p>
     </div>
     <div class="bg-white rounded-lg shadow-sm border p-4">
         <p class="text-xs text-gray-500 uppercase tracking-wide">Interview</p>
@@ -37,12 +41,12 @@
         ("rejected", "Rejected", "red")
     ] %}
     {% for col_status, label, color in columns %}
-    {% set col_count = stats.get(col_status, 0) %}
+    {% set col_count = pipeline_counts.get(col_status, 0) %}
     {% set col_jobs = kanban.get(col_status, []) %}
     <div class="flex-shrink-0 w-64 bg-gray-100 rounded-lg p-3">
         <div class="flex items-center justify-between mb-3">
             <h3 class="text-sm font-medium text-gray-700">{{ label }}</h3>
-            <span class="text-xs bg-{{ color }}-100 text-{{ color }}-700 px-2 py-0.5 rounded-full">
+            <span class="status-badge status-{{ col_status }}">
                 {{ col_count }}
             </span>
         </div>
@@ -52,7 +56,7 @@
             {% endfor %}
         </div>
         {% if col_count > 10 %}
-        <a href="/jobs?status={{ col_status }}" class="block text-center text-xs text-primary hover:underline mt-2">
+        <a href="/jobs?status={{ col_status }}{% if col_status != 'new' %}&source_state=all{% endif %}" class="block text-center text-xs text-primary hover:underline mt-2">
             View all &rarr;
         </a>
         {% endif %}
@@ -60,29 +64,16 @@
     {% endfor %}
 </div>
 
-<!-- Scheduler Status + Recent Scrapes -->
-<div class="grid md:grid-cols-2 gap-6 mb-8">
+<!-- Recent scrapes -->
+<div class="mb-8">
     <div class="bg-white rounded-lg shadow-sm border p-4">
-        <h3 class="text-sm font-medium text-gray-700 mb-3">Scheduler Status</h3>
-        <div class="flex items-center gap-2">
-            <span class="w-2 h-2 bg-gray-400 rounded-full"></span>
-            <span class="text-sm text-gray-500">Not running (Phase 6)</span>
-        </div>
-        {% if scrape_history %}
-        <p class="text-xs text-gray-400 mt-2">
-            Last scrape: {{ scrape_history[0].started_at | timeago }}
-        </p>
-        {% endif %}
-    </div>
-
-    <div class="bg-white rounded-lg shadow-sm border p-4">
-        <h3 class="text-sm font-medium text-gray-700 mb-3">Recent Scrapes</h3>
+        <h3 class="text-sm font-medium text-gray-700 mb-3">Recent scrapes</h3>
         {% if scrape_history %}
         <ul class="space-y-1 text-sm">
             {% for entry in scrape_history[:5] %}
             <li class="flex justify-between text-gray-600">
-                <span>{{ entry.company_name or entry.platform }}</span>
-                <span class="text-gray-400">{{ entry.jobs_new }} new &middot; {{ entry.started_at | timeago }}</span>
+                <span>{{ entry.company_name or entry.platform }} · {{ entry.origin | replace('_', ' ') }}</span>
+                <span class="text-gray-400">{{ entry.new_added }} new · {{ entry.newly_closed }} closed · {{ entry.reopened }} reopened · {{ entry.reconciliation_status }} · {{ entry.started_at | timeago }}</span>
             </li>
             {% endfor %}
         </ul>

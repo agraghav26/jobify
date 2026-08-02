@@ -8,11 +8,8 @@ from core.db import (
     get_company_by_name,
     get_connection,
     init_db,
-    update_company,
 )
 from tools.company_sync import (
-    COMPANY_ALIASES,
-    SyncResult,
     add_single_company,
     load_companies_from_file,
     remove_single_company,
@@ -55,6 +52,11 @@ class TestLoadCompaniesFromFile:
         result = load_companies_from_file(str(f))
         assert len(result) == 2
 
+    def test_skips_comment_lines(self, tmp_path):
+        f = tmp_path / "companies.txt"
+        f.write_text("# legacy watchlist\nAnthropic\n  # note\nStripe\n")
+        assert load_companies_from_file(str(f)) == ["Anthropic", "Stripe"]
+
     def test_deduplicates_case_insensitive(self, tmp_path):
         f = tmp_path / "companies.txt"
         f.write_text("Coinbase\ncoinbase\nCOINBASE\n")
@@ -96,7 +98,7 @@ class TestSyncCompanies:
         assert row["is_watchlist"] == 0
 
     def test_reactivates_previously_removed(self, conn):
-        cid = add_company(conn, name="Returning", is_watchlist=False)
+        add_company(conn, name="Returning", is_watchlist=False)
         result = sync_companies(conn, ["Returning"])
         assert "Returning" in result.reactivated
         row = get_company_by_name(conn, "Returning")

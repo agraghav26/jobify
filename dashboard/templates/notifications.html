@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block title %}Inbox — Jobify{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-between gap-3 mb-6">
+    <div>
+        <h1 class="text-xl font-bold text-gray-900">Inbox</h1>
+        <p class="text-sm text-gray-500 mt-1">New jobs confirmed by complete authoritative reconciliations.</p>
+    </div>
+    <button hx-post="/actions/notifications/read-all" hx-target="#notification-list"
+            class="px-3 py-2 text-sm border rounded-lg hover:bg-gray-50">Mark all read</button>
+</div>
+
+<div class="bg-white border rounded-lg p-4 mb-5 text-sm">
+    {% set telegram = notification_summary.telegram %}
+    <span class="font-medium">Telegram:</span>
+    {% if telegram.enabled %}
+        <span class="text-green-700">enabled · {{ telegram.health }}</span>
+    {% elif telegram.configured %}
+        <span class="text-gray-600">configured but disabled</span>
+    {% else %}
+        <span class="text-gray-600">disabled</span>
+    {% endif %}
+    {% if telegram.last_error %}<p class="text-red-700 mt-1">{{ telegram.last_error }}</p>{% endif %}
+</div>
+
+{% include "partials/notification_list.html" %}
+
+{% if failed_deliveries %}
+<section class="bg-white border rounded-lg p-4 mt-6">
+    <h2 class="font-semibold text-gray-900">Delivery attention required</h2>
+    <div id="delivery-feedback" class="mt-2"></div>
+    <ul class="divide-y mt-3">
+        {% for delivery in failed_deliveries %}
+        <li class="py-3 text-sm">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                    <span class="font-medium">Request {{ delivery.request_id }} part {{ delivery.part_number }}/{{ delivery.part_count }}</span>
+                    <span class="block text-xs text-red-700">{{ delivery.status | replace('_', ' ') }} · {{ delivery.last_error }}</span>
+                </div>
+                <form hx-post="/actions/notifications/deliveries/{{ delivery.id }}/retry" hx-target="#delivery-feedback">
+                    {% if delivery.status == 'delivery_unknown' %}
+                    <label class="text-xs block mb-1">
+                        <input type="checkbox" name="confirm_possible_duplicate" value="true" required>
+                        I understand this may duplicate a delivered message
+                    </label>
+                    {% endif %}
+                    <button class="px-2 py-1 text-xs border rounded">Retry delivery</button>
+                </form>
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+version: 1
+companies:
+  - name: Example Greenhouse Company
+    watchlist: true
+    ats_platform: greenhouse
+    ats_slug: example-board
+    career_page_url: https://boards.greenhouse.io/example-board
+    last_verified: null
+    industry: Technology
+    notes: Replace with a real private registry entry.
+  - name: Example Manual Company
+    watchlist: false
+    ats_platform: custom
+    ats_slug: null
+    career_page_url: https://example.com/careers
+    last_verified: null
+    industry: null
+    notes: Inactive entries remain preserved.

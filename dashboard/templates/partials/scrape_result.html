@@ -1,0 +1,11 @@
+<div class="feedback {% if totals.status == 'succeeded' %}feedback-success{% elif totals.status == 'partial' %}feedback-info{% else %}feedback-error{% endif %}"
+     role="status" aria-live="polite">
+    <p class="font-medium">{{ message }}</p>
+    {% if results %}
+    <ul class="mt-2 space-y-1">
+        {% for result in results %}
+        <li>{{ result.company_name }} ({{ result.ats_platform }}/{{ result.source_scope }}): {{ result.seen_count }} seen, {{ result.new_added }} new, {{ result.existing_updated }} updated, {{ result.newly_closed }} closed, {{ result.reopened }} reopened, {{ result.quarantined }} quarantined ({{ result.status }} / {{ result.reconciliation_status }})</li>
+        {% endfor %}
+    </ul>
+    {% endif %}
+</div>

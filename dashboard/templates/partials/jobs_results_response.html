@@ -1,0 +1,8 @@
+<span id="jobs-total" class="text-sm text-gray-500" aria-live="polite"
+      hx-swap-oob="outerHTML">{{ total | format_number }} {{ source_state_label }}</span>
+<p id="filter-feedback" class="text-xs text-gray-500" role="status" aria-live="polite"
+   hx-swap-oob="outerHTML">
+    <span>{{ total | format_number }} matching {{ source_state_label }}.</span>
+    <span id="job-filter-loading" class="htmx-indicator ml-2">Updating…</span>
+</p>
+{% include "partials/jobs_results.html" %}

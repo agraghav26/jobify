@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Automation — Jobify{% endblock %}
+
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+    <div>
+        <h1 class="text-xl font-bold text-gray-900">Automation</h1>
+        <p class="text-sm text-gray-500 mt-1">One global elapsed-time schedule for every currently eligible company.</p>
+    </div>
+    <button hx-post="/actions/automation/run-now" hx-target="#latest-request"
+            hx-disabled-elt="this" hx-indicator="#run-now-spinner"
+            class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">
+        Run now
+    </button>
+</div>
+<div id="run-now-spinner" class="htmx-indicator text-xs text-gray-500 mb-2">Queueing request…</div>
+<div id="latest-request" class="mb-4"></div>
+
+<div class="grid lg:grid-cols-2 gap-6 mb-8">
+    {% include "partials/schedule_controls.html" %}
+    {% include "partials/automation_summary.html" %}
+</div>
+
+<section class="bg-white border rounded-lg shadow-sm p-4">
+    <h2 class="font-semibold text-gray-900 mb-3">Active and recent requests</h2>
+    {% include "partials/scrape_request_history.html" %}
+</section>
+{% endblock %}

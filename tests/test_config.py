@@ -1,7 +1,5 @@
 """Tests for core/config.py."""
 
-import os
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -34,6 +32,9 @@ class TestConfigNoFiles:
         assert config.ai_provider is None
         assert config.ai_api_key is None
         assert config.log_level == "INFO"
+        assert config.automation_worker_enabled is True
+        assert config.scrape_concurrency == 3
+        assert config.telegram_notifications_enabled is False
 
     def test_user_profile_is_none_when_missing(self, tmp_path):
         config = Config(
@@ -65,9 +66,34 @@ class TestAIConfiguration:
         assert config.is_ai_configured() is False
 
     def test_ai_configured_when_both_set(self, tmp_env, tmp_profile):
-        tmp_env.write_text("AI_PROVIDER=anthropic\nAI_API_KEY=sk-test-123\n")
+        tmp_env.write_text(
+            "AI_PROVIDER=anthropic\nAI_API_KEY=sk-test-123\n"
+            "AI_MODEL_QUALITY=claude-sonnet\n"
+        )
         config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
         assert config.is_ai_configured() is True
+
+    def test_model_is_required(self, tmp_env, tmp_profile):
+        tmp_env.write_text("AI_PROVIDER=anthropic\nAI_API_KEY=sk-test-123\n")
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.is_ai_configured() is False
+        assert "AI_MODEL_QUALITY" in config.ai_configuration_error()
+
+    def test_ollama_is_keyless(self, tmp_env, tmp_profile):
+        tmp_env.write_text("AI_PROVIDER=ollama\nAI_MODEL_QUALITY=llama3.2\n")
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.is_ai_configured() is True
+
+    def test_gemini_is_unsupported(self, tmp_env, tmp_profile):
+        tmp_env.write_text("AI_PROVIDER=gemini\nAI_MODEL_QUALITY=gemini-pro\nAI_API_KEY=x\n")
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.is_ai_configured() is False
+        assert "Unsupported" in config.ai_configuration_error()
+
+    def test_custom_database_path(self, tmp_env, tmp_profile, tmp_path):
+        tmp_env.write_text("DB_PATH=data/custom.db\n")
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.db_path == str(Path(__file__).resolve().parent.parent / "data/custom.db")
 
     def test_get_model_quality(self, tmp_env, tmp_profile):
         tmp_env.write_text("AI_MODEL_QUALITY=claude-sonnet\nAI_MODEL_FAST=claude-haiku\n")
@@ -83,6 +109,19 @@ class TestAIConfiguration:
         tmp_env.write_text("")
         config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
         assert config.get_model("unknown") is None
+
+    def test_telegram_requires_explicit_enable_flag(self, tmp_env, tmp_profile):
+        tmp_env.write_text(
+            "TELEGRAM_BOT_TOKEN=secret\nTELEGRAM_CHAT_ID=123\n"
+            "TELEGRAM_NOTIFICATIONS_ENABLED=false\n"
+        )
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.telegram_notifications_enabled is False
+
+    def test_scrape_concurrency_cannot_exceed_global_limit(self, tmp_env, tmp_profile):
+        tmp_env.write_text("SCRAPE_CONCURRENCY=4\n")
+        with pytest.raises(ValueError, match="SCRAPE_CONCURRENCY"):
+            Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
 
 
 class TestUserProfile:

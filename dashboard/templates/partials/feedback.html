@@ -1,0 +1,8 @@
+{% set styles = {
+    "success": "feedback-success",
+    "error": "feedback-error",
+    "info": "feedback-info"
+} %}
+<div class="feedback {{ styles.get(kind, 'feedback-info') }}" role="status" aria-live="polite">
+    {{ message }}
+</div>

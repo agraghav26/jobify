@@ -1,0 +1,88 @@
+{% set active = discovery.progress.status in ['queued', 'running', 'retry_wait'] %}
+<section id="company-discovery-panel" {% if discovery_oob %}hx-swap-oob="outerHTML"{% endif %}
+         {% if active %}hx-get="/actions/companies/{{ discovery.company_id }}/discovery" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}
+         class="bg-white rounded-lg shadow-sm border p-4 mb-6" aria-live="polite">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div>
+            <div class="flex items-center gap-2">
+                <h2 class="text-sm font-semibold text-gray-800">Source discovery</h2>
+                <span class="discovery-badge discovery-{{ discovery.state }}">{{ discovery.state | replace('_', ' ') }}</span>
+            </div>
+            <p class="text-sm text-gray-600 mt-2">{{ discovery.message or discovery.reason_code }}</p>
+            {% if active %}
+            <p class="text-xs text-gray-500 mt-1">{{ discovery.progress.completed }}/{{ discovery.progress.total }} probes · attempt {{ discovery.progress.attempt }}</p>
+            {% endif %}
+        </div>
+        <div class="flex gap-2">
+            {% if discovery.scrape_eligible %}
+            <button hx-post="/actions/scrape" hx-vals='{"company_id": "{{ discovery.company_id }}"}'
+                    hx-target="#company-feedback" class="px-3 py-1.5 text-xs bg-primary text-white rounded-lg">Scrape jobs</button>
+            {% endif %}
+            {% if active %}
+            <button hx-post="/actions/companies/{{ discovery.company_id }}/discovery/cancel"
+                    hx-target="#company-feedback" class="px-3 py-1.5 text-xs border rounded-lg">Cancel</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="grid sm:grid-cols-2 gap-4 mt-4 text-sm">
+        <div class="rounded-lg bg-gray-50 p-3">
+            <p class="text-xs text-gray-500 uppercase">Accepted source</p>
+            {% if discovery.accepted_target %}
+            <p class="font-medium capitalize mt-1">{{ discovery.accepted_target.platform or 'custom' }}</p>
+            <p class="text-xs text-gray-600">Board ID: {{ discovery.accepted_target.board_id or '—' }}</p>
+            {% if discovery.accepted_target.career_page_url %}<a class="text-xs text-primary hover:underline break-all" target="_blank" rel="noopener" href="{{ discovery.accepted_target.career_page_url }}">Career page</a>{% endif %}
+            <p class="text-xs text-gray-500 mt-1">Proof: {{ discovery.verification_kind or 'detected only' }}</p>
+            {% else %}<p class="text-gray-500 mt-1">No accepted target yet.</p>{% endif %}
+        </div>
+        {% if discovery.proposed_target %}
+        <div class="rounded-lg bg-amber-50 border border-amber-200 p-3">
+            <p class="text-xs text-amber-800 uppercase">Proposed source</p>
+            <p class="font-medium capitalize mt-1">{{ discovery.proposed_target.platform }}</p>
+            <p class="text-xs">Board ID: {{ discovery.proposed_target.board_id }}</p>
+            <div class="flex gap-2 mt-3">
+                <button hx-post="/actions/companies/{{ discovery.company_id }}/discovery/resolve" hx-vals='{"action":"use_candidate"}' hx-target="#company-feedback" class="px-2 py-1 text-xs bg-amber-700 text-white rounded">Use new Board ID</button>
+                <button hx-post="/actions/companies/{{ discovery.company_id }}/discovery/resolve" hx-vals='{"action":"keep_current"}' hx-target="#company-feedback" class="px-2 py-1 text-xs border rounded">Keep current Board ID</button>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if discovery.state in ['needs_input', 'failed'] %}
+    <form hx-post="/actions/companies/{{ discovery.company_id }}/discovery" hx-target="#company-feedback"
+          hx-disabled-elt="find button" class="mt-4 grid sm:grid-cols-2 gap-3 border-t pt-4">
+        <label class="text-xs text-gray-600 sm:col-span-2">Optional career URL
+            <input name="career_page_url" type="url" maxlength="2048" placeholder="https://company.example/careers"
+                   value="{{ discovery.accepted_target.career_page_url if discovery.accepted_target else '' }}"
+                   class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+        </label>
+        <details class="sm:col-span-2">
+            <summary class="text-xs text-primary cursor-pointer">Advanced source hints</summary>
+            <div class="grid sm:grid-cols-2 gap-3 mt-2">
+                <label class="text-xs text-gray-600">Platform hint
+                    <select name="platform_hint" class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+                        <option value="">No hint</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option>
+                    </select>
+                </label>
+                <label class="text-xs text-gray-600">Board ID hint
+                    <input name="board_id" maxlength="100" class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+                </label>
+                <p class="text-xs text-gray-500 sm:col-span-2">Hints never bypass exact endpoint verification.</p>
+            </div>
+        </details>
+        <input type="hidden" name="mode" value="{% if discovery.state == 'failed' %}retry{% else %}discover{% endif %}">
+        <div class="sm:col-span-2"><button class="px-3 py-2 text-sm bg-primary text-white rounded-lg">{% if discovery.state == 'failed' %}Retry discovery{% else %}Discover source{% endif %}</button></div>
+    </form>
+    {% endif %}
+
+    {% if discovery.evidence %}
+    <details class="mt-4 border-t pt-3">
+        <summary class="text-xs text-gray-600 cursor-pointer">Evidence and history</summary>
+        <ul class="mt-2 space-y-1 text-xs text-gray-600">
+            {% for item in discovery.evidence[:10] %}
+            <li>{{ item.confidence }} · {{ item.evidence_kind }} · {{ item.result }}{% if item.candidate_platform %} · {{ item.candidate_platform }}{% endif %}{% if item.candidate_board_id %}/{{ item.candidate_board_id }}{% endif %}</li>
+            {% endfor %}
+        </ul>
+    </details>
+    {% endif %}
+</section>

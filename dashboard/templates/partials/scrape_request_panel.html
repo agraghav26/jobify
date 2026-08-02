@@ -1,0 +1,28 @@
+{% set item = request_data %}
+<div id="scrape-request-{{ item.id }}" class="feedback {% if item.status == 'succeeded' %}feedback-success{% elif item.status in ['partial','queued','running','cancel_requested'] %}feedback-info{% else %}feedback-error{% endif %}"
+     role="status" aria-live="polite"
+     {% if item.progress.active %}hx-get="{{ item.poll_url | replace('/api/scrape/requests', '/actions/scrape/requests') }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+    <div class="flex flex-wrap items-start justify-between gap-2">
+        <div>
+            <p class="font-medium">{{ item.message }}</p>
+            <p class="text-xs mt-1">Request <code>{{ item.id }}</code> · {{ item.trigger | replace('_', ' ') }} · {{ item.status | replace('_', ' ') }}</p>
+        </div>
+        <div class="flex gap-2">
+            {% if 'cancel' in item.next_actions %}
+            <button hx-post="/actions/scrape/requests/{{ item.id }}/cancel" hx-target="#scrape-request-{{ item.id }}"
+                    hx-swap="outerHTML" class="px-2 py-1 text-xs border rounded">Cancel</button>
+            {% endif %}
+            {% if 'retry' in item.next_actions %}
+            <button hx-post="/actions/scrape/requests/{{ item.id }}/retry" hx-target="#scrape-request-{{ item.id }}"
+                    hx-swap="outerHTML" class="px-2 py-1 text-xs border rounded">Retry</button>
+            {% endif %}
+        </div>
+    </div>
+    <p class="text-xs mt-2">
+        {{ item.progress.completed }}/{{ item.progress.requested }} targets complete ·
+        {{ item.totals.new_added }} new · {{ item.totals.existing_updated }} updated ·
+        {{ item.totals.newly_closed }} closed · {{ item.totals.quarantined }} quarantined
+    </p>
+</div>
+{% if automation is defined %}{% set automation_oob = true %}{% include "partials/automation_summary.html" with context %}{% endif %}
+{% if notification_summary is defined %}{% set badge_oob = true %}{% include "partials/notification_badge.html" with context %}{% endif %}

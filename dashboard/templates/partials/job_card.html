@@ -2,4 +2,7 @@
     <p class="font-medium text-gray-900 truncate">{{ job.title }}</p>
     <p class="text-xs text-gray-500 mt-1">{{ job.company_name or "Unknown" }}</p>
     <p class="text-xs text-gray-400">{{ job.location or "—" }}</p>
+    {% if job.source_state == "closed_at_source" %}
+    <span class="source-state-badge source-state-closed mt-2">Closed at source</span>
+    {% endif %}
 </a>

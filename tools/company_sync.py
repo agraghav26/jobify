@@ -13,12 +13,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.db import (
-    add_company,
     get_companies,
     get_company_by_name,
     init_db,
     get_connection,
-    update_company,
+)
+from core.company_discovery import add_or_reactivate_and_enqueue, pause_company
+from core.registry_sync import (
+    force_export_database_registry,
+    import_registry_candidates,
 )
 from core.logger import get_logger
 
@@ -58,7 +61,7 @@ def load_companies_from_file(filepath: str) -> list[str]:
     with open(filepath) as f:
         for line in f:
             name = line.strip()
-            if not name:
+            if not name or name.startswith("#"):
                 continue
 
             # Resolve known aliases
@@ -117,12 +120,12 @@ def sync_companies(conn, names: list[str], dry_run: bool = False) -> SyncResult:
             else:
                 result.reactivated.append(entry["name"])
                 if not dry_run:
-                    update_company(conn, entry["id"], is_watchlist=1)
+                    add_or_reactivate_and_enqueue(conn, entry["name"])
                     logger.info("Reactivated: %s", entry["name"])
         else:
             result.added.append(original_name)
             if not dry_run:
-                add_company(conn, name=original_name, is_watchlist=True)
+                add_or_reactivate_and_enqueue(conn, original_name)
                 logger.info("Added: %s", original_name)
 
     # Process removals: companies in DB watchlist but not in incoming list
@@ -130,7 +133,7 @@ def sync_companies(conn, names: list[str], dry_run: bool = False) -> SyncResult:
         if entry["is_watchlist"] and lower_name not in incoming:
             result.removed_from_watchlist.append(entry["name"])
             if not dry_run:
-                update_company(conn, entry["id"], is_watchlist=0)
+                pause_company(conn, entry["id"])
                 logger.info("Removed from watchlist: %s", entry["name"])
 
     return result
@@ -142,15 +145,9 @@ def add_single_company(conn, name: str) -> int:
     Idempotent: if the company already exists, sets is_watchlist=True
     and returns the existing id.
     """
-    existing = get_company_by_name(conn, name)
-    if existing:
-        if not existing["is_watchlist"]:
-            update_company(conn, existing["id"], is_watchlist=1)
-            logger.info("Reactivated: %s", existing["name"])
-        return existing["id"]
-    cid = add_company(conn, name=name, is_watchlist=True)
-    logger.info("Added: %s", name)
-    return cid
+    result = add_or_reactivate_and_enqueue(conn, name)
+    logger.info("%s: %s", result["action"].capitalize(), result["name"])
+    return int(result["company_id"])
 
 
 def remove_single_company(conn, name: str) -> None:
@@ -164,7 +161,7 @@ def remove_single_company(conn, name: str) -> None:
         logger.warning("Company not found: %s", name)
         return
     if existing["is_watchlist"]:
-        update_company(conn, existing["id"], is_watchlist=0)
+        pause_company(conn, int(existing["id"]))
         logger.info("Removed from watchlist: %s", existing["name"])
 
 
@@ -197,13 +194,36 @@ def main() -> None:
                         help="Show what would change without modifying the DB")
     parser.add_argument("--add", metavar="NAME", help="Add a single company to watchlist")
     parser.add_argument("--remove", metavar="NAME", help="Remove a single company from watchlist")
+    parser.add_argument(
+        "--registry-resolution", choices=("force-export", "import-yaml"),
+        help="Explicitly resolve registry divergence in favor of SQLite or YAML",
+    )
+    parser.add_argument(
+        "--confirm-resolution", action="store_true",
+        help="Apply registry resolution (otherwise print a dry-run)",
+    )
     args = parser.parse_args()
 
-    init_db()
-    conn = get_connection()
+    from core.config import get_settings
+    from core.logger import configure_from_settings
+    settings = get_settings()
+    configure_from_settings(settings)
+    init_db(settings.db_path, backup_dir=settings.backup_dir)
+    conn = get_connection(settings.db_path)
 
     try:
-        if args.add:
+        if args.registry_resolution == "force-export":
+            report = force_export_database_registry(
+                conn, db_path=settings.db_path, registry_path=settings.registry_path,
+                backup_dir=settings.backup_dir, confirm=args.confirm_resolution,
+            )
+            print(report)
+        elif args.registry_resolution == "import-yaml":
+            report = import_registry_candidates(
+                conn, settings.registry_path, confirm=args.confirm_resolution
+            )
+            print(report)
+        elif args.add:
             cid = add_single_company(conn, args.add)
             print(f"Company '{args.add}' added/activated (id={cid})")
         elif args.remove:

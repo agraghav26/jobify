@@ -3,7 +3,7 @@
 
 {% block content %}
 <div class="mb-4">
-    <a href="/jobs" class="text-sm text-primary hover:underline">&larr; Back to jobs</a>
+    <a href="{{ back_url }}" class="text-sm text-primary hover:underline">&larr; Back to jobs</a>
 </div>
 
 <div class="bg-white rounded-lg shadow-sm border p-6 mb-6">
@@ -17,10 +17,14 @@
                 &middot; {{ job.location or "Location not specified" }}
             </p>
             <div class="flex flex-wrap gap-2 mt-3">
-                {% set status_colors = {"new": "blue", "applied": "indigo", "interview": "emerald", "offer": "green", "rejected": "red"} %}
-                <span class="px-2.5 py-1 text-xs rounded-full bg-{{ status_colors.get(job.status, 'gray') }}-100 text-{{ status_colors.get(job.status, 'gray') }}-700">
+                <span class="status-badge status-{{ job.status }}">
                     {{ job.status | capitalize }}
                 </span>
+                {% if job.source_state == "closed_at_source" %}
+                <span class="source-state-badge source-state-closed">Closed at source</span>
+                {% else %}
+                <span class="source-state-badge source-state-open">Open at source</span>
+                {% endif %}
                 {% if job.source %}
                 <span class="px-2.5 py-1 text-xs rounded-full bg-gray-100 text-gray-600">{{ job.source }}</span>
                 {% endif %}
@@ -30,30 +34,22 @@
             {% if job.job_url %}
             <a href="{{ job.job_url }}" target="_blank" rel="noopener"
                class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark transition text-center">
-                View Original
+                {% if job.source_state == "closed_at_source" %}Try Original Link{% else %}View Original{% endif %}
             </a>
             {% endif %}
         </div>
     </div>
 </div>
 
-<!-- Status Update -->
-<div class="bg-white rounded-lg shadow-sm border p-4 mb-6">
-    <h3 class="text-sm font-medium text-gray-700 mb-3">Update Status</h3>
-    <div class="flex flex-wrap gap-2">
-        {% for s in ["new", "applied", "interview", "offer", "rejected"] %}
-        <button hx-patch="/api/jobs/{{ job.id }}/status"
-                hx-vals='{"status": "{{ s }}"}'
-                hx-headers='{"Content-Type": "application/json"}'
-                hx-swap="none"
-                hx-on::after-request="if(event.detail.successful) window.location.reload()"
-                class="px-3 py-1.5 text-xs rounded-lg border transition
-                    {% if job.status == s %}bg-primary text-white border-primary{% else %}text-gray-600 hover:bg-gray-100{% endif %}">
-            {{ s | capitalize }}
-        </button>
-        {% endfor %}
-    </div>
+{% if job.source_state == "closed_at_source" %}
+<div class="source-closed-warning mb-6" role="note">
+    <p class="font-medium">This listing is closed at its source.</p>
+    <p class="mt-1">The portal page may no longer be available. Your workflow status, application data, notes, and local record are preserved.</p>
+    <p class="mt-2 text-xs">Closed: {{ job.closed_at_source_at }}{% if job.last_seen_at %} · Last seen: {{ job.last_seen_at }}{% endif %}</p>
 </div>
+{% endif %}
+
+{% include "partials/status_controls.html" %}
 
 <!-- Resume Tailoring -->
 <div class="bg-white rounded-lg shadow-sm border p-4 mb-6">
@@ -61,23 +57,20 @@
     {% if ai_configured %}
     <div id="tailor-form">
         <div class="flex gap-2">
-            <input type="text" id="resume-path" placeholder="Path to resume file (e.g., resume.docx)"
+        <form hx-post="/actions/jobs/{{ job.id }}/tailor" hx-target="#tailor-result"
+              hx-indicator="#tailor-spinner" hx-disabled-elt="find button" class="flex gap-2">
+            <input type="text" name="resume_path" required placeholder="Path to .docx, .txt, or .md resume (max 10 MB)"
                    class="flex-1 border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
-            <button hx-post="/api/jobs/{{ job.id }}/tailor"
-                    hx-include="#resume-path"
-                    hx-vals='js:{resume_path: document.getElementById("resume-path").value}'
-                    hx-headers='{"Content-Type": "application/json"}'
-                    hx-target="#tailor-result"
-                    hx-indicator="#tailor-spinner"
+            <button type="submit"
                     class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark transition whitespace-nowrap">
                 Tailor Resume
             </button>
-        </div>
+        </form>
         <div id="tailor-spinner" class="htmx-indicator text-sm text-gray-500 mt-2">Generating tailored resume...</div>
     </div>
     <div id="tailor-result" class="mt-4"></div>
     {% else %}
-    <p class="text-sm text-amber-600">AI not configured — set <code class="bg-amber-50 px-1 rounded">AI_API_KEY</code> in <code class="bg-amber-50 px-1 rounded">.env</code> to enable.</p>
+    <p class="text-sm text-amber-600">AI not configured: {{ ai_error }}.</p>
     {% endif %}
 </div>
 
@@ -103,13 +96,41 @@
         </div>
         <div>
             <p class="text-gray-500">Source</p>
-            <p class="text-gray-900">{{ job.source or "—" }}</p>
+            <p class="text-gray-900">{{ job.source }} / {{ job.source_scope }}</p>
         </div>
+        <div>
+            <p class="text-gray-500">Source job ID</p>
+            <p class="text-gray-900 break-all">{{ job.source_job_id }}</p>
+        </div>
+        {% if job.last_seen_at %}
+        <div>
+            <p class="text-gray-500">Last seen at source</p>
+            <p class="text-gray-900">{{ job.last_seen_at }}</p>
+        </div>
+        {% endif %}
     </div>
     {% if job.description %}
     <div class="prose prose-sm max-w-none text-gray-700 whitespace-pre-wrap border-t pt-4">{{ job.description }}</div>
     {% else %}
     <p class="text-sm text-gray-400 italic">No description available.</p>
+    {% endif %}
+</div>
+
+<div class="bg-white rounded-lg shadow-sm border p-6 mt-6">
+    <h3 class="text-sm font-medium text-gray-700 mb-3">Source availability history</h3>
+    {% if source_state_history %}
+    <ol class="space-y-3">
+        {% for event in source_state_history %}
+        <li class="text-sm text-gray-700">
+            <span class="source-state-badge {% if event.to_state == 'closed_at_source' %}source-state-closed{% else %}source-state-open{% endif %}">
+                {% if event.to_state == "closed_at_source" %}Closed at source{% else %}Reopened at source{% endif %}
+            </span>
+            <span class="ml-2">{{ event.occurred_at }} via {{ event.platform }}/{{ event.source_scope }}</span>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="text-sm text-gray-400">No close or reopen transitions recorded.</p>
     {% endif %}
 </div>
 {% endblock %}

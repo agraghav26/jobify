@@ -1,5 +1,7 @@
 Read this entire document before responding to anything.
-# PROJECT.md — Personal Job Search Automation Agent
+# PROJECT.md — Original Product Vision
+
+> Historical context only. This file captures the original product vision and may describe unimplemented or dropped ideas. The current implementation contract, feature status, identity policy, architecture, and operating guide are in [`docs/JOBIFY_GUIDE.md`](docs/JOBIFY_GUIDE.md).
 
 ---
 

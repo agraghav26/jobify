@@ -1,64 +1,38 @@
-"""
-Lever ATS career page scraper.
-
-Scrapes all job postings for companies using Lever via their
-public postings API. Covers Lever companies in the watchlist.
-
-API: https://api.lever.co/v0/postings/{slug}
-"""
+"""Lever public postings adapter."""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import httpx
-
-from core.logger import get_logger
-from scrapers.base_scraper import BaseScraper, JobData
-
-logger = get_logger(__name__)
-
-API_BASE = "https://api.lever.co/v0/postings"
+from core.ats_contracts import endpoint_url, validate_lever_envelope
+from scrapers.base_scraper import BaseScraper, JobData, SourceSnapshot
 
 
 class LeverScraper(BaseScraper):
-    """Scraper for Lever ATS public postings API."""
-
     platform = "lever"
 
-    async def fetch_jobs(self, slug: str) -> list[dict]:
-        """Fetch all postings from Lever API."""
-        url = f"{API_BASE}/{slug}"
-        resp = await self.client.get(url)
-        resp.raise_for_status()
-        data = resp.json()
-        if not isinstance(data, list):
-            return []
-        return data
+    async def fetch_jobs(self, slug: str) -> SourceSnapshot:
+        response = await self.get_with_retry(endpoint_url("lever", slug))
+        data = response.json()
+        return SourceSnapshot(
+            validate_lever_envelope(data), is_complete=True,
+            snapshot_at=self.snapshot_now(),
+        )
 
     def parse_job(self, raw: dict) -> JobData:
-        """Parse a Lever posting dict into normalized JobData."""
-        job_id = raw["id"]
-        title = raw.get("text", "")
-
+        job_id = str(raw["id"]).strip()
         categories = raw.get("categories") or {}
-        location = categories.get("location")
-
-        url = raw.get("hostedUrl")
-        description = raw.get("descriptionPlain")
-
-        # Lever createdAt is epoch milliseconds
-        posted_date = None
         created_ms = raw.get("createdAt")
-        if created_ms and isinstance(created_ms, (int, float)):
-            dt = datetime.fromtimestamp(created_ms / 1000, tz=timezone.utc)
-            posted_date = dt.isoformat()
-
+        posted_date = None
+        if isinstance(created_ms, (int, float)):
+            posted_date = datetime.fromtimestamp(
+                created_ms / 1000, tz=timezone.utc
+            ).isoformat()
         return JobData(
             source_job_id=job_id,
-            title=title,
-            location=location,
-            description=description,
-            job_url=url,
+            title=str(raw.get("text") or "").strip(),
+            location=categories.get("location") if isinstance(categories, dict) else None,
+            description=raw.get("descriptionPlain"),
+            job_url=raw.get("hostedUrl") or raw.get("applyUrl"),
             posted_date=posted_date,
         )

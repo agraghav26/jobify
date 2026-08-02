@@ -19,6 +19,9 @@ from core.config import Config
 from core.logger import get_logger
 
 logger = get_logger(__name__)
+MAX_RESUME_BYTES = 10 * 1024 * 1024
+MAX_EXTRACTED_CHARS = 2 * 1024 * 1024
+SUPPORTED_RESUME_SUFFIXES = {".docx", ".txt", ".md"}
 
 
 # ------------------------------------------------------------------
@@ -51,26 +54,47 @@ def read_resume(path: str) -> str:
     p = Path(path)
     if not p.exists():
         raise FileNotFoundError(f"Resume file not found: {path}")
+    if not p.is_file():
+        raise ValueError(f"Resume path is not a file: {path}")
+    try:
+        size = p.stat().st_size
+    except OSError as exc:
+        raise ValueError(f"Could not inspect resume file: {exc}") from exc
+    if size <= 0:
+        raise ValueError("Resume file is empty")
+    if size > MAX_RESUME_BYTES:
+        raise ValueError("Resume file exceeds the 10 MB limit")
 
     suffix = p.suffix.lower()
+    if suffix not in SUPPORTED_RESUME_SUFFIXES:
+        raise ValueError(
+            f"Unsupported resume format: '{suffix}'. Use .docx, .txt, or .md"
+        )
     if suffix == ".docx":
         try:
             import docx
         except ImportError:
             raise ValueError("python-docx not installed. Run: pip install python-docx")
-        doc = docx.Document(str(p))
+        try:
+            doc = docx.Document(str(p))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Could not read DOCX resume: {exc}") from exc
         paragraphs = [para.text for para in doc.paragraphs if para.text.strip()]
-        return "\n".join(paragraphs)
+        text = "\n".join(paragraphs)
     elif suffix in (".txt", ".md"):
-        return p.read_text(encoding="utf-8")
-    else:
-        raise ValueError(
-            f"Unsupported resume format: '{suffix}'. Use .docx, .txt, or .md"
-        )
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise ValueError(f"Could not read resume as UTF-8 text: {exc}") from exc
+    if not text.strip():
+        raise ValueError("Resume contains no readable text")
+    if len(text) > MAX_EXTRACTED_CHARS:
+        raise ValueError("Extracted resume text exceeds the 2 MB limit")
+    return text
 
 
 def read_job_description(
-    source: str, db_path: str | None = None
+    source: str, db_path: str | None = None, backup_dir: str | Path | None = None
 ) -> tuple[str, dict | None]:
     """Read a job description from a file, stdin, or database.
 
@@ -95,7 +119,7 @@ def read_job_description(
     # Job ID from database
     if source.isdigit():
         from core.db import get_connection, init_db
-        init_db(db_path)
+        init_db(db_path, backup_dir=backup_dir)
         conn = get_connection(db_path)
         try:
             row = conn.execute(
@@ -155,9 +179,13 @@ def tailor_resume(
     """
     if config is None:
         config = Config()
+    if db_path is None:
+        db_path = config.db_path
 
     resume_text = read_resume(resume_path)
-    jd_text, job_metadata = read_job_description(job_source, db_path=db_path)
+    jd_text, job_metadata = read_job_description(
+        job_source, db_path=db_path, backup_dir=config.backup_dir
+    )
 
     client = AIClient(config, db_path=db_path)
     model_used = config.get_model("quality")
@@ -228,11 +256,15 @@ def main():
 
     try:
         config = Config()
+        from core.logger import configure_from_settings
+        configure_from_settings(config)
         if args.no_profile:
             config.user_profile = None
 
         job_source = args.job_id if args.job_id else args.job_text
-        result = tailor_resume(args.resume, job_source, config=config)
+        result = tailor_resume(
+            args.resume, job_source, config=config, db_path=config.db_path
+        )
 
         if args.output:
             with open(args.output, "w", encoding="utf-8") as f:
@@ -243,7 +275,7 @@ def main():
 
     except AINotConfiguredError:
         print(
-            "ERROR: AI is not configured. Set AI_PROVIDER and AI_API_KEY in .env\n"
+            "ERROR: AI is not configured for the selected provider/model tier.\n"
             "See .env.example for configuration options.",
             file=sys.stderr,
         )

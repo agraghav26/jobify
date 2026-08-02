@@ -13,7 +13,9 @@ import pytest
 from core.db import add_company, add_job, get_connection, get_jobs, init_db
 from scrapers.base_scraper import JobData, ScrapeResult
 from scrapers.greenhouse import GreenhouseScraper
+from scrapers.greenhouse import normalize_greenhouse_description
 from scrapers.lever import LeverScraper
+from scrapers.run_scraper import aggregate_results
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -97,12 +99,33 @@ class TestScrapeResult:
         result.error_messages.append("Parse error")
         assert len(result.error_messages) == 2
 
+    def test_aggregate_partial_for_quarantine(self):
+        result = ScrapeResult(
+            company_name="Acme", company_id=1, ats_platform="lever",
+            total_found=1, quarantined=1, status="partial",
+        )
+        totals = aggregate_results([result])
+        assert totals["status"] == "partial"
+        assert totals["quarantined"] == 1
+
 
 # ---------------------------------------------------------------------------
 # Greenhouse scraper tests
 # ---------------------------------------------------------------------------
 
 class TestGreenhouseScraper:
+
+    def test_normalizes_escaped_html_with_paragraph_and_list_breaks(self):
+        raw = (
+            "&lt;p&gt;Build &amp;amp; ship safely.&lt;/p&gt;"
+            "&lt;ul&gt;&lt;li&gt;Own APIs&lt;/li&gt;&lt;li&gt;Mentor peers&lt;/li&gt;&lt;/ul&gt;"
+            "<script>ignore()</script>"
+        )
+        text = normalize_greenhouse_description(raw)
+        assert "Build & ship safely." in text
+        assert "• Own APIs" in text
+        assert "• Mentor peers" in text
+        assert "ignore" not in text
 
     def _load_fixture(self):
         return json.loads((_FIXTURES / "greenhouse_scraper_sample.json").read_text())
@@ -124,6 +147,30 @@ class TestGreenhouseScraper:
         with pytest.raises(httpx.HTTPStatusError):
             asyncio.run(scraper.fetch_jobs("nonexistent"))
 
+    def test_retries_transient_status_and_honors_retry_after(self):
+        request = httpx.Request("GET", "https://example.test/jobs")
+        transient = httpx.Response(
+            429, request=request, headers={"Retry-After": "1.5"}
+        )
+        success = httpx.Response(200, request=request, json={"jobs": []})
+        client = AsyncMock(spec=httpx.AsyncClient)
+        client.get = AsyncMock(side_effect=[transient, success])
+        sleeper = AsyncMock()
+        scraper = GreenhouseScraper(conn=None, client=client, sleeper=sleeper)
+        assert asyncio.run(scraper.fetch_jobs("example")) == []
+        assert client.get.await_count == 2
+        sleeper.assert_awaited_once_with(1.5)
+
+    def test_permanent_400_is_not_retried(self):
+        request = httpx.Request("GET", "https://example.test/jobs")
+        response = httpx.Response(400, request=request)
+        client = AsyncMock(spec=httpx.AsyncClient)
+        client.get = AsyncMock(return_value=response)
+        scraper = GreenhouseScraper(conn=None, client=client, sleeper=AsyncMock())
+        with pytest.raises(httpx.HTTPStatusError):
+            asyncio.run(scraper.fetch_jobs("example"))
+        assert client.get.await_count == 1
+
     def test_parse_job_full_fields(self):
         fixture = self._load_fixture()
         scraper = GreenhouseScraper(conn=None, client=None)
@@ -133,7 +180,8 @@ class TestGreenhouseScraper:
         assert job.title == "Senior Software Engineer"
         assert job.location == "Bangalore, India"
         assert job.job_url == "https://boards.greenhouse.io/testcorp/jobs/4567890"
-        assert job.posted_date == "2026-04-10T08:30:00Z"
+        # first_published is the source posting date; updated_at is only fallback.
+        assert job.posted_date == "2026-04-01T10:00:00Z"
         assert "platform team" in job.description
 
     def test_parse_job_missing_location(self):
@@ -163,9 +211,13 @@ class TestGreenhouseScraper:
         jobs = get_jobs(conn)
         assert len(jobs) == 3
         assert jobs[0]["source"] == "greenhouse"
+        log = conn.execute("SELECT * FROM scrape_log ORDER BY id DESC LIMIT 1").fetchone()
+        assert log["status"] == "succeeded"
+        assert log["finished_at"] is not None
+        assert log["new_added"] == 3
 
     def test_scrape_company_deduplicates(self, conn):
-        """Run twice — second pass should find all as duplicates."""
+        """Run twice — second pass updates the exact identities."""
         fixture = self._load_fixture()
         client = _mock_client(json_data=fixture)
         cid = add_company(conn, name="TestCorp", ats_platform="greenhouse",
@@ -177,10 +229,29 @@ class TestGreenhouseScraper:
 
         result2 = asyncio.run(scraper.scrape_company(cid, "TestCorp", "testcorp"))
         assert result2.new_added == 0
-        assert result2.duplicates_skipped == 3
+        assert result2.existing_updated == 3
+        assert result2.duplicates_skipped == 0
 
         # DB should still have exactly 3 jobs
         assert len(get_jobs(conn)) == 3
+
+    def test_repeated_exact_identity_inside_one_payload_is_skipped(self, conn):
+        fixture = self._load_fixture()
+        fixture["jobs"] = [fixture["jobs"][0], fixture["jobs"][0]]
+        client = _mock_client(json_data=fixture)
+        cid = add_company(
+            conn, name="RepeatCorp", ats_platform="greenhouse",
+            ats_slug="repeatcorp", is_watchlist=True,
+        )
+        result = asyncio.run(
+            GreenhouseScraper(conn=conn, client=client).scrape_company(
+                cid, "RepeatCorp", "repeatcorp"
+            )
+        )
+        assert result.total_found == 2
+        assert result.new_added == 1
+        assert result.duplicates_skipped == 1
+        assert len(get_jobs(conn)) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -265,18 +336,17 @@ class TestLeverScraper:
 
         result2 = asyncio.run(scraper.scrape_company(cid, "LeverCorp", "levercorp"))
         assert result2.new_added == 0
-        assert result2.duplicates_skipped == 3
+        assert result2.existing_updated == 3
+        assert result2.duplicates_skipped == 0
 
 
 # ---------------------------------------------------------------------------
 # Cross-source deduplication
 # ---------------------------------------------------------------------------
 
-class TestCrossSourceDedup:
+class TestCrossSourceRetention:
 
-    def test_fuzzy_match_across_sources(self, conn):
-        """A job inserted via greenhouse should be detected as duplicate
-        when lever tries to insert the same company+title+location."""
+    def test_similar_cross_source_jobs_are_both_retained(self, conn):
         cid = add_company(conn, name="SharedCorp", is_watchlist=True)
 
         # Insert a job from greenhouse
@@ -303,11 +373,10 @@ class TestCrossSourceDedup:
         result = asyncio.run(scraper.scrape_company(cid, "SharedCorp", "sharedcorp"))
 
         assert result.total_found == 1
-        assert result.duplicates_skipped == 1
-        assert result.new_added == 0
+        assert result.duplicates_skipped == 0
+        assert result.new_added == 1
 
-        # Still only 1 job in DB
-        assert len(get_jobs(conn)) == 1
+        assert len(get_jobs(conn)) == 2
 
 
 # ---------------------------------------------------------------------------

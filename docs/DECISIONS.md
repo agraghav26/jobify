@@ -1,0 +1,120 @@
+# Jobify decisions
+
+This file records durable product and engineering choices. New entries should state
+the decision, why it exists, and what would justify changing it.
+
+## D001 — Source occurrence identity is authoritative
+
+Use `(source, source_scope, source_job_id)`. Company, title, location, description,
+or similarity must never automatically merge, suppress, or delete records. This
+allows one company to publish multiple similar requisitions safely.
+
+## D002 — Source availability and user workflow are separate
+
+The user's state (`new`, `applied`, `interview`, `offer`, `rejected`) describes their
+workflow. Source state (`open` or `closed_at_source`) describes portal
+availability. Closing a source occurrence must not erase application history or
+change the user's workflow state.
+
+## D003 — First complete absence hides; nothing hard-deletes
+
+One complete and successful exact-scope board reconciliation is
+enough to mark an absent identity `closed_at_source` and hide it from the default
+active view. Waiting for several misses would keep obviously unavailable jobs in the
+inbox. The safeguard is reversibility: retain the database row and reopen it if the
+identity returns. HTTP failure, partial parsing, quarantine, or an incomplete result
+must never be treated as proof of closure.
+
+## D004 — Dashboard is the primary user interface
+
+Routine company, scrape, job, status, history, and tailoring actions belong in the
+dashboard. Terminal commands remain for starting the local server, setup, safe
+rebuild/recovery, tests, diagnostics, CI, and optional headless operation. They share
+the same services and configured database; they are not separate products.
+
+## D005 — Testing follows the changed surface
+
+Every code change receives automated lint/compile and test coverage. Every UI
+behavior change also receives browser-level testing against a real Uvicorn process;
+visual presentation changes receive rendered inspection. Live ATS calls are reserved
+for intentional smoke checks because external services are nondeterministic.
+
+## D006 — Documentation has explicit ownership
+
+`README.md` owns user entrypoints. `docs/JOBIFY_GUIDE.md` owns canonical behavior and
+architecture. `docs/STATUS.md` owns current capability, verification, and next work.
+`docs/DECISIONS.md` owns rationale. `PROJECT.md` preserves the original vision and is
+not evidence that a feature currently exists.
+
+## D007 — Live filters replace results, not the page
+
+Search/location typing uses a short debounce, cancels superseded requests, and asks
+a dedicated HTMX GET route for an HTML results partial. The mounted form is not
+replaced, so focus and partially typed input remain stable. Select/date controls use
+the same path immediately. Responses update the result count and canonical `/jobs`
+history URL; a normal form GET remains the no-JavaScript fallback. This keeps the
+server-rendered architecture while providing the interaction quality commonly
+associated with client-heavy applications.
+
+## D008 — Familiar faceted filtering uses OR within, AND across
+
+Company and location are searchable multi-select facets implemented with Tailwind,
+native details/checkbox semantics, small local JavaScript, and the existing HTMX
+partial route. Bootstrap is not added because mixing design systems would increase
+CSS weight and inconsistency. Repeated selections and comma-separated typed terms
+are ORed within their facet; company, location, status, source, date, and text facets
+combine with AND. Selected checkbox values appear as removable chips and canonical
+URLs retain repeated values. Location facets are derived from unstructured source
+strings for usability, but stored source-owned location text is never rewritten.
+
+## D009 — Versioned databases migrate automatically behind a verified backup
+
+The first Phase 5.3 entrypoint upgrades schema v1 or v2 to v3 automatically. A database-specific lock serializes starters; integrity/foreign-key checks, deterministic hashes for every retained table and column, an online backup, a SHA-256 sidecar, and backup-to-source comparison all happen before migration. The complete pending migration chain commits once. Post-commit verification repeats invariants and checks the derived discovery state. Failure before commit leaves the old version unchanged; failure after commit retains a diagnostic v3 snapshot and atomically restores the verified backup. Backups are never automatically deleted. Version-zero legacy schemas remain an explicit rebuild case.
+
+### Phase 5.4 durable automation
+
+Migration 004 is additive. It preserves all v3 discovery, registry-outbox, scrape, job, application, and legacy-notification content; adds nullable work references to `scrape_log`; creates one disabled four-hour schedule; and fabricates no execution or new notification history. The verifier applies the Phase 5.3 empty-history rule only to sources older than v3.
+
+One logical request may point to work already owned by another request. The physical key is normalized company/platform/Board ID/configuration revision. Cancellation removes one request's interest and cancels physical work only when no non-cancelled request remains. A cancelled canonical notification request is reassigned to the oldest remaining interested request.
+
+UTC timestamps and absolute interval arithmetic are authoritative. The IANA timezone affects display only. Enabling or changing the interval sets the next due time to `now + interval`; forward jumps create one catch-up and advance to the next future boundary; an active scheduled request absorbs later due boundaries.
+
+New-job notification candidates are inserted in the same transaction as their job. A partial reconciliation leaves them hidden. A later complete snapshot promotes seen candidates and suppresses absent candidates. Only promoted events create inbox rows. Telegram activation records the current event watermark, so enabling never sends the existing inbox backlog.
+
+Telegram sends through the fixed official HTTPS origin with proxy inheritance disabled. Tokens, chat IDs, message bodies, raw provider bodies, and token-bearing URLs are never stored or logged. Definitive failures can retry; a timeout or worker loss after transmission is `delivery_unknown` and requires explicit duplicate confirmation.
+
+## D010 — Closed tracked jobs stay visible in Pipeline
+
+The default Jobs view, Recent Jobs, company previews, and Pipeline `new` show source-open rows only. Pipeline `applied`, `interview`, `offer`, and `rejected` includes both source states so portal closure cannot hide active user work. Direct positive-ID detail remains accessible. Closed and All Jobs filters expose every retained occurrence.
+
+## D011 — Persistent snapshot ordering defeats late older responses
+
+Every applied snapshot advances `source_scope_sync` for exactly one normalized source/scope. Ordering uses `(snapshot_at, scrape_id)`, so a response that was fetched earlier cannot overwrite newer committed evidence merely because it finishes later. A newer partial snapshot advances the applied watermark even though it closes nothing. Failed fetches and rolled-back transactions do not advance it. One source/scope may belong to only one company.
+
+## D012 — Every real close/reopen transition is append-only
+
+`job_source_state_events` records each `open → closed_at_source` and `closed_at_source → open` transition with the responsible scrape run and timestamp. Discovery and migration backfill are not transitions. Repeated absence of an already-closed row creates neither a new event nor a new closure timestamp.
+
+## D013 — Readiness requires authoritative exact-target proof
+
+A company is scrape-ready only when an exact normalized Greenhouse or Lever Board ID has a strict valid endpoint envelope, or an exact authoritative Phase 5.2 complete-snapshot proof created before migration. Generic HTTP 200 pages, guesses, legacy `last_verified`, malformed JSON, and manual hints are not readiness. Valid empty endpoint envelopes are authoritative.
+
+## D014 — Name-only onboarding is asynchronous and durable
+
+Company creation requires only a normalized name. Company row, initial state, queued run, and registry outbox entry commit atomically; network work happens later on independent connections. Run input, progress, evidence, retries, cancellation, and outcomes survive browser refresh and process restart. Discovery is a queue consumer, not a scheduler, and never starts scraping.
+
+## D015 — Strong evidence cannot be clobbered by weak evidence
+
+Manual selection plus endpoint verification outranks endpoint verification, which outranks detected platform evidence, which outranks deterministic guesses. Inconclusive and transient re-verification preserves a last-known-good ready target. Only a permanent exact-endpoint 404/410 or a verified unresolved scope conflict demotes readiness. Verification does not expire merely because time passes.
+
+## D016 — Supported scope changes require confirmation
+
+A newly verified Board ID that differs from the accepted Board ID is a proposal. Both values remain visible, the company becomes ineligible, and only **Use new Board ID** or **Keep current Board ID** resolves it. Accepting queues one final endpoint verification. No accepted scope change reconciles jobs from the old scope, and discovery never transfers another company's scope ownership.
+
+## D017 — SQLite authority is mirrored through an outbox
+
+SQLite is immediate operational authority; registry version 1 remains a durable accepted-configuration mirror. Every accepted configuration/watchlist mutation increments one global revision and appends an outbox row in the same transaction. Export uses a verified pre-write backup, same-directory fsync, atomic replace, reload validation, hashes, and idempotent acknowledgement. Missing YAML may be exported; externally changed YAML enters conflict and is never silently overwritten.
+
+## D018 — Discovery HTTP access is fail-closed
+
+All user and generated URL access passes one policy that accepts only public HTTP(S) hosts, rejects credentials/fragments/nonstandard ports/IP literals/local names, validates every DNS answer and redirect, forbids HTTPS downgrade, disables environment proxies, verifies TLS, limits redirects and decoded bytes, and records only bounded diagnostics and payload hashes. Supported ATS API URLs come only from fixed templates and validated Board IDs.

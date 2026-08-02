@@ -4,21 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Jobify{% endblock %}</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/htmx.org@2.0.4"></script>
+    <link rel="stylesheet" href="/static/css/tailwind.css">
     <link rel="stylesheet" href="/static/css/custom.css">
-    <script>
-    tailwind.config = {
-        theme: {
-            extend: {
-                colors: {
-                    primary: '#4f46e5',
-                    'primary-dark': '#4338ca',
-                }
-            }
-        }
-    }
-    </script>
+    <script src="/static/vendor/htmx-2.0.4.min.js" defer></script>
 </head>
 <body class="bg-gray-50 min-h-screen">
     <!-- Mobile nav toggle -->
@@ -61,6 +49,17 @@
                     </svg>
                     Companies
                 </a>
+                <a href="/automation" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if '/automation' in request.url.path %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <span class="w-5 mr-3 text-center" aria-hidden="true">↻</span>
+                    Automation
+                </a>
+                <a href="/notifications" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if '/notifications' in request.url.path %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <span class="w-5 mr-3 text-center" aria-hidden="true">◉</span>
+                    Inbox
+                    {% include "partials/notification_badge.html" %}
+                </a>
             </nav>
         </aside>
 
@@ -68,13 +67,13 @@
         <main class="flex-1 lg:ml-0 p-4 lg:p-8 max-w-7xl mx-auto w-full">
             {% if not ai_configured is undefined and not ai_configured %}
             <div class="mb-4 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3 text-sm text-amber-800">
-                AI features disabled — set <code class="bg-amber-100 px-1 rounded">AI_PROVIDER</code> and
-                <code class="bg-amber-100 px-1 rounded">AI_API_KEY</code> in <code class="bg-amber-100 px-1 rounded">.env</code> to enable resume tailoring.
+                AI resume tailoring is disabled — configure a supported provider and quality model in
+                <code class="bg-amber-100 px-1 rounded">.env</code>. Anthropic/OpenAI also require a key; Ollama does not.
             </div>
             {% endif %}
 
             <!-- Flash messages -->
-            <div id="flash-container"></div>
+            <div id="flash-container" role="status" aria-live="polite"></div>
 
             {% block content %}{% endblock %}
         </main>

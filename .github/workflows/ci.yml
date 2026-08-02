@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Build deterministic assets
+        run: |
+          npm ci
+          npm run assets
+          sha256sum dashboard/static/css/tailwind.css dashboard/static/vendor/htmx-2.0.4.min.js > /tmp/jobify-assets.sha256
+          npm run assets
+          sha256sum --check /tmp/jobify-assets.sha256
+          git diff --exit-code -- dashboard/static/css/tailwind.css dashboard/static/vendor/htmx-2.0.4.min.js
+      - name: Install browser
+        if: matrix.python-version == '3.13'
+        run: playwright install --with-deps chromium
+      - name: Static checks
+        if: matrix.python-version == '3.13'
+        run: ruff check core dashboard features notifications scrapers tools tests
+      - name: Tests (Python 3.10)
+        if: matrix.python-version == '3.10'
+        run: pytest -q -m "not browser"
+      - name: Tests including browser flows (Python 3.13)
+        if: matrix.python-version == '3.13'
+        run: pytest -q

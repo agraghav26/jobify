@@ -1,8 +1,6 @@
 """Tests for core/db.py."""
 
 import sqlite3
-import tempfile
-from pathlib import Path
 
 import pytest
 
@@ -52,6 +50,17 @@ class TestSchema:
         expected = sorted([
             "companies", "jobs", "referral_candidates",
             "applications", "notifications", "ai_call_log", "scrape_log",
+            "ingest_quarantine", "source_scope_sync", "job_source_state_events",
+            "company_discovery_runs", "company_discovery_evidence",
+            "company_discovery_state", "company_discovery_events",
+            "background_worker_leases", "registry_sync_outbox",
+            "registry_sync_state",
+            "scrape_schedule_state", "scrape_schedule_events",
+            "scrape_requests", "scrape_request_targets", "scrape_work_items",
+            "scrape_execution_events", "job_notification_events",
+            "notification_inbox", "notification_channel_state",
+            "notification_digests", "notification_digest_items",
+            "notification_delivery_attempts",
         ])
         assert expected == table_names
 
@@ -154,21 +163,21 @@ class TestDeduplication:
         add_job(conn, source="greenhouse", title="SDE", source_job_id="gh-123")
         assert find_duplicate_job(conn, source_job_id="gh-999") is None
 
-    def test_dedup_by_company_title_location(self, conn):
+    def test_company_title_location_are_not_identity(self, conn):
         cid = add_company(conn, name="BigCorp")
         add_job(conn, source="lever", title="Backend Engineer",
                 company_id=cid, location="Remote")
-        dup = find_duplicate_job(conn, company_name="BigCorp",
-                                 title="Backend Engineer", location="Remote")
-        assert dup is not None
+        assert find_duplicate_job(
+            conn, company_name="BigCorp", title="Backend Engineer", location="Remote"
+        ) is None
 
-    def test_dedup_case_insensitive(self, conn):
+    def test_similarity_is_diagnostic_only(self, conn):
         cid = add_company(conn, name="BigCorp")
         add_job(conn, source="lever", title="Backend Engineer",
                 company_id=cid, location="Remote")
-        dup = find_duplicate_job(conn, company_name="bigcorp",
-                                 title="backend engineer", location="remote")
-        assert dup is not None
+        assert find_duplicate_job(
+            conn, company_name="bigcorp", title="backend engineer", location="remote"
+        ) is None
 
     def test_no_match_returns_none(self, conn):
         assert find_duplicate_job(conn, company_name="Nobody", title="Nothing") is None

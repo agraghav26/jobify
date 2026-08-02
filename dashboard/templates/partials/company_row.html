@@ -1,0 +1,49 @@
+<tr id="company-row-{{ c.id }}" class="hover:bg-gray-50">
+    <td class="px-4 py-3">
+        <a href="/companies/{{ c.id }}" class="font-medium text-gray-900 hover:text-primary">{{ c.name }}</a>
+        <span class="block text-xs {% if c.is_watchlist %}text-green-700{% else %}text-gray-400{% endif %}">
+            {{ 'active' if c.is_watchlist else 'paused' }}
+        </span>
+    </td>
+    <td class="px-4 py-3">
+        <span class="discovery-badge discovery-{{ c.discovery.state }}">{{ c.discovery.state | replace('_', ' ') }}</span>
+        {% if c.discovery.message %}<span class="block text-xs text-gray-500 mt-1 max-w-xs">{{ c.discovery.message }}</span>{% endif %}
+    </td>
+    <td class="px-4 py-3 hidden md:table-cell">
+        {% if c.discovery.accepted_target %}
+        <span class="capitalize">{{ c.discovery.accepted_target.platform or 'custom' }}</span>
+        <span class="block text-xs text-gray-500">Board ID: {{ c.discovery.accepted_target.board_id or '—' }}</span>
+        {% elif c.discovery.proposed_target %}
+        <span class="text-amber-700">Proposed {{ c.discovery.proposed_target.platform }}</span>
+        <span class="block text-xs text-gray-500">Board ID: {{ c.discovery.proposed_target.board_id }}</span>
+        {% else %}—{% endif %}
+    </td>
+    <td class="px-4 py-3 text-gray-600 hidden sm:table-cell">
+        {{ c.open_job_count | format_number }} open
+        <span class="block text-xs text-gray-400">{{ c.job_count | format_number }} retained</span>
+    </td>
+    <td class="px-4 py-3">
+        <div class="flex flex-wrap gap-1">
+            {% if c.discovery.scrape_eligible %}
+            <button hx-post="/actions/scrape" hx-vals='{"company_id": "{{ c.id }}"}'
+                    hx-target="#scrape-result" hx-disabled-elt="this"
+                    class="px-2 py-1 text-xs bg-primary text-white rounded">Scrape jobs</button>
+            {% endif %}
+            {% if c.is_watchlist %}
+            <button hx-post="/actions/companies/{{ c.id }}/discovery"
+                    hx-vals='{"mode": "{% if c.discovery.state == "failed" %}retry{% else %}reverify{% endif %}"}'
+                    hx-target="#company-action-result" hx-disabled-elt="this"
+                    class="px-2 py-1 text-xs border rounded">
+                {% if c.discovery.state == 'failed' %}Retry discovery{% elif c.discovery.state == 'ready_to_scrape' %}Reverify{% else %}Discover source{% endif %}
+            </button>
+            <button hx-post="/actions/companies/{{ c.id }}/remove" hx-target="#company-action-result"
+                    hx-confirm="Pause {{ c.name }}?" class="px-2 py-1 text-xs border border-red-200 text-red-700 rounded">Pause</button>
+            {% else %}
+            <form hx-post="/actions/companies" hx-target="#company-action-result">
+                <input type="hidden" name="name" value="{{ c.name }}">
+                <button class="px-2 py-1 text-xs border text-green-700 rounded">Reactivate</button>
+            </form>
+            {% endif %}
+        </div>
+    </td>
+</tr>

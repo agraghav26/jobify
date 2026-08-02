@@ -2,7 +2,7 @@
 
 import pytest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 from core.config import Config
 from core.db import init_db, get_connection, add_job, add_company
@@ -294,7 +294,7 @@ class TestPrintResult:
 
 class TestCLI:
     def test_help(self, capsys):
-        with pytest.raises(SystemExit) as exc:
+        with pytest.raises(SystemExit):
             main.__wrapped__() if hasattr(main, '__wrapped__') else \
                 (lambda: (_ for _ in ()).throw(SystemExit(0)))()
         # Just verify main() is callable — argparse exits on --help

@@ -7,110 +7,45 @@
     <span class="text-sm text-gray-500">{{ total }} companies</span>
 </div>
 
-<!-- Add Company -->
 <div class="bg-white rounded-lg shadow-sm border p-4 mb-6">
-    <h3 class="text-sm font-medium text-gray-700 mb-3">Add Company</h3>
-    <div class="flex gap-2">
-        <input type="text" id="new-company-name" placeholder="Company name..."
+    <h2 class="text-sm font-medium text-gray-800">Add a company</h2>
+    <p class="text-xs text-gray-500 mt-1 mb-3">Jobify will find and verify its career source in the background. No scrape starts automatically.</p>
+    <form hx-post="/actions/companies" hx-target="#company-action-result"
+          hx-disabled-elt="find button" hx-indicator="#company-add-spinner"
+          class="flex flex-col sm:flex-row gap-2">
+        <label class="sr-only" for="company-name">Company name</label>
+        <input id="company-name" type="text" name="name" required maxlength="200"
+               autocomplete="organization" placeholder="Company name"
                class="flex-1 border rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20 focus:border-primary">
-        <button hx-post="/api/companies"
-                hx-vals='js:{name: document.getElementById("new-company-name").value}'
-                hx-headers='{"Content-Type": "application/json"}'
-                hx-swap="none"
-                hx-on::after-request="if(event.detail.successful) window.location.reload()"
-                class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark transition whitespace-nowrap">
-            Add
+        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark whitespace-nowrap">
+            Add and discover
         </button>
-    </div>
+    </form>
+    <div id="company-add-spinner" class="htmx-indicator text-xs text-gray-500 mt-2">Adding company…</div>
+    <div id="company-action-result" class="mt-3"></div>
 </div>
 
-<!-- Scrape Controls -->
 <div class="bg-white rounded-lg shadow-sm border p-4 mb-6">
-    <div class="flex items-center justify-between">
-        <h3 class="text-sm font-medium text-gray-700">Scrape Jobs</h3>
-        <div class="flex gap-2">
-            <button hx-post="/api/scrape"
-                    hx-vals='{"platform": "greenhouse"}'
-                    hx-headers='{"Content-Type": "application/json"}'
-                    hx-target="#scrape-result"
-                    hx-indicator="#scrape-spinner"
-                    class="px-3 py-1.5 text-xs border rounded-lg hover:bg-gray-50">
-                Scrape Greenhouse
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+            <h2 class="text-sm font-medium text-gray-800">Discovery and scraping</h2>
+            <p class="text-xs text-gray-500 mt-1">Only verified Greenhouse and Lever Board IDs are scrape eligible.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+            <button hx-post="/actions/companies/classify-all" hx-target="#company-action-result"
+                    hx-disabled-elt="this" class="px-3 py-1.5 text-xs border rounded-lg hover:bg-gray-50">
+                Discover unresolved
             </button>
-            <button hx-post="/api/scrape"
-                    hx-vals='{"platform": "lever"}'
-                    hx-headers='{"Content-Type": "application/json"}'
-                    hx-target="#scrape-result"
-                    hx-indicator="#scrape-spinner"
-                    class="px-3 py-1.5 text-xs border rounded-lg hover:bg-gray-50">
-                Scrape Lever
-            </button>
-            <button hx-post="/api/scrape"
-                    hx-vals='{}'
-                    hx-headers='{"Content-Type": "application/json"}'
-                    hx-target="#scrape-result"
-                    hx-indicator="#scrape-spinner"
+            <button hx-post="/actions/scrape" hx-target="#scrape-result"
+                    hx-indicator="#scrape-spinner" hx-disabled-elt="this"
                     class="px-3 py-1.5 text-xs bg-primary text-white rounded-lg hover:bg-primary-dark">
                 Scrape All
             </button>
         </div>
     </div>
-    <div id="scrape-spinner" class="htmx-indicator text-sm text-gray-500 mt-2">Scraping jobs...</div>
+    <div id="scrape-spinner" class="htmx-indicator text-xs text-gray-500 mt-2">Scraping verified companies…</div>
     <div id="scrape-result" class="mt-2 text-sm"></div>
 </div>
 
-<!-- Company Table -->
-<div class="bg-white rounded-lg shadow-sm border overflow-hidden">
-    <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-            <thead>
-                <tr class="border-b bg-gray-50">
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Company</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden sm:table-cell">ATS</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden md:table-cell">Slug</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Jobs</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase hidden lg:table-cell">Last Scraped</th>
-                    <th class="text-left px-4 py-3 text-xs font-medium text-gray-500 uppercase">Actions</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y">
-                {% for c in companies %}
-                <tr class="hover:bg-gray-50">
-                    <td class="px-4 py-3">
-                        <a href="/companies/{{ c.id }}" class="font-medium text-gray-900 hover:text-primary">{{ c.name }}</a>
-                        {% if c.is_watchlist %}
-                        <span class="ml-1 text-xs text-green-600">watchlist</span>
-                        {% endif %}
-                    </td>
-                    <td class="px-4 py-3 text-gray-600 hidden sm:table-cell">{{ c.ats_platform or "—" }}</td>
-                    <td class="px-4 py-3 text-gray-500 text-xs hidden md:table-cell">{{ c.ats_slug or "—" }}</td>
-                    <td class="px-4 py-3 text-gray-600">{{ c.job_count | format_number }}</td>
-                    <td class="px-4 py-3 text-gray-400 text-xs hidden lg:table-cell">{{ c.last_scraped | timeago }}</td>
-                    <td class="px-4 py-3">
-                        <div class="flex gap-1">
-                            <button hx-post="/api/companies/{{ c.id }}/classify"
-                                    hx-swap="none"
-                                    hx-on::after-request="if(event.detail.successful) window.location.reload()"
-                                    class="px-2 py-1 text-xs border rounded hover:bg-gray-100"
-                                    title="Re-classify ATS">
-                                Classify
-                            </button>
-                            {% if c.is_watchlist %}
-                            <button hx-delete="/api/companies/{{ c.id }}"
-                                    hx-swap="none"
-                                    hx-confirm="Remove {{ c.name }} from watchlist?"
-                                    hx-on::after-request="if(event.detail.successful) window.location.reload()"
-                                    class="px-2 py-1 text-xs border border-red-200 text-red-600 rounded hover:bg-red-50"
-                                    title="Remove from watchlist">
-                                Remove
-                            </button>
-                            {% endif %}
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-</div>
+{% include "partials/company_list.html" %}
 {% endblock %}

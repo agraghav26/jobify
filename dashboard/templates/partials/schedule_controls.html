@@ -1,0 +1,40 @@
+<section id="schedule-controls" class="bg-white border rounded-lg shadow-sm p-4">
+    <div class="flex items-start justify-between gap-3 mb-4">
+        <div>
+            <h2 class="font-semibold text-gray-900">Automatic scraping</h2>
+            <p class="text-xs text-gray-500 mt-1">
+                {{ 'Enabled' if automation.schedule.enabled else 'Paused' }} · revision {{ automation.schedule.revision }}
+            </p>
+        </div>
+        <form hx-post="/actions/automation/schedule" hx-target="#schedule-controls" hx-swap="outerHTML">
+            <input type="hidden" name="revision" value="{{ automation.schedule.revision }}">
+            <input type="hidden" name="interval_minutes" value="{{ automation.schedule.interval_minutes }}">
+            <input type="hidden" name="timezone" value="{{ automation.schedule.display_timezone }}">
+            <input type="hidden" name="enabled" value="{{ 'false' if automation.schedule.enabled else 'true' }}">
+            <button class="px-3 py-1.5 text-xs rounded-lg {% if automation.schedule.enabled %}border border-amber-300 text-amber-800{% else %}bg-primary text-white{% endif %}">
+                {{ 'Pause automatic scraping' if automation.schedule.enabled else 'Enable automatic scraping' }}
+            </button>
+        </form>
+    </div>
+    <form hx-post="/actions/automation/schedule" hx-target="#schedule-controls" hx-swap="outerHTML"
+          class="space-y-3">
+        <input type="hidden" name="revision" value="{{ automation.schedule.revision }}">
+        <input type="hidden" name="enabled" value="{{ 'true' if automation.schedule.enabled else 'false' }}">
+        <div>
+            <label for="schedule-interval" class="block text-xs font-medium text-gray-700">Interval in minutes</label>
+            <input id="schedule-interval" name="interval_minutes" type="number" min="60" max="10080"
+                   value="{{ automation.schedule.interval_minutes }}"
+                   class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label for="schedule-timezone" class="block text-xs font-medium text-gray-700">Display timezone</label>
+            <input id="schedule-timezone" name="timezone" value="{{ automation.schedule.display_timezone }}"
+                   class="mt-1 w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <button class="px-3 py-2 text-sm border rounded-lg hover:bg-gray-50">Save schedule settings</button>
+    </form>
+    <p class="text-xs text-gray-500 mt-3">
+        Next run: {{ automation.schedule.next_due_display or 'not scheduled' }}.
+        Enabling waits one full interval; Run now does not move this time.
+    </p>
+</section>

@@ -1,0 +1,6 @@
+<span id="notification-badge"
+      {% if badge_oob is defined and badge_oob %}hx-swap-oob="outerHTML"{% elif not (badge_static is defined and badge_static) %}hx-get="/actions/notifications/badge" hx-trigger="load" hx-swap="outerHTML"{% endif %}
+      class="ml-auto {% if notification_summary is defined and notification_summary.unread %}inline-flex{% else %}hidden{% endif %} min-w-5 h-5 px-1 items-center justify-center rounded-full bg-primary text-white text-xs"
+      aria-label="{{ notification_summary.unread if notification_summary is defined else 0 }} unread notifications">
+    {{ notification_summary.unread if notification_summary is defined else 0 }}
+</span>

@@ -1,0 +1,39 @@
+<div id="discovery-summary" {% if oob %}hx-swap-oob="outerHTML"{% endif %} class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 mb-4">
+    {% for state, count in discovery_summary.states.items() %}
+    <div class="bg-white border rounded-lg p-3">
+        <p class="text-xs text-gray-500">{{ state | replace('_', ' ') | title }}</p>
+        <p class="text-lg font-semibold">{{ count }}</p>
+    </div>
+    {% endfor %}
+    <div class="bg-white border rounded-lg p-3">
+        <p class="text-xs text-gray-500">Scrape eligible</p>
+        <p class="text-lg font-semibold text-green-700">{{ discovery_summary.eligible_target_count }}</p>
+    </div>
+</div>
+{% if discovery_summary.registry_sync.status in ['failed', 'retry_wait', 'conflict'] %}
+<div class="feedback feedback-error mb-4" role="status">
+    Registry sync: {{ discovery_summary.registry_sync.status }}.
+    {{ discovery_summary.registry_sync.conflict_reason or discovery_summary.registry_sync.last_error or 'Retry is available.' }}
+    {% if discovery_summary.registry_sync.status != 'conflict' %}
+    <button hx-post="/actions/companies/registry-sync/retry" hx-target="#company-action-result"
+            class="ml-2 underline">Retry registry sync</button>
+    {% endif %}
+</div>
+{% endif %}
+<div id="company-list" {% if oob %}hx-swap-oob="outerHTML"{% endif %} class="bg-white rounded-lg shadow-sm border overflow-hidden">
+    <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+            <thead><tr class="border-b bg-gray-50">
+                <th class="text-left px-4 py-3 text-xs text-gray-500 uppercase">Company</th>
+                <th class="text-left px-4 py-3 text-xs text-gray-500 uppercase">Discovery</th>
+                <th class="text-left px-4 py-3 text-xs text-gray-500 uppercase hidden md:table-cell">Source / Board ID</th>
+                <th class="text-left px-4 py-3 text-xs text-gray-500 uppercase hidden sm:table-cell">Jobs</th>
+                <th class="text-left px-4 py-3 text-xs text-gray-500 uppercase">Actions</th>
+            </tr></thead>
+            <tbody class="divide-y">
+            {% for c in companies %}{% include "partials/company_row.html" %}{% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if not companies %}<div class="p-8 text-center text-sm text-gray-500">No companies yet.</div>{% endif %}
+</div>

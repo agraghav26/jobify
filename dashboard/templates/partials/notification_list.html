@@ -1,0 +1,21 @@
+<div id="notification-list" class="space-y-3">
+    {% for item in notifications %}
+    <article class="bg-white border rounded-lg p-4 {% if not item.read_at %}border-primary/40{% endif %}">
+        <div class="flex items-start justify-between gap-3">
+            <div>
+                <a href="{{ item.job_url or ('/jobs/' ~ item.job_id) }}" class="font-semibold text-gray-900 hover:text-primary"
+                   {% if item.job_url %}target="_blank" rel="noopener noreferrer"{% endif %}>{{ item.title }}</a>
+                <p class="text-sm text-gray-600">{{ item.company_name }} · {{ item.location or 'Location not listed' }}</p>
+                <p class="text-xs text-gray-400 mt-1">{{ item.source }} · {{ item.discovered_at | timeago }} · request {{ item.request_id }}</p>
+            </div>
+            {% if not item.read_at %}
+            <button hx-post="/actions/notifications/{{ item.id }}/read" hx-target="#notification-list"
+                    class="px-2 py-1 text-xs border rounded">Mark read</button>
+            {% else %}<span class="text-xs text-gray-400">Read</span>{% endif %}
+        </div>
+    </article>
+    {% else %}
+    <div class="bg-white border rounded-lg p-8 text-center text-gray-500">No confirmed new-job notifications yet.</div>
+    {% endfor %}
+    {% set badge_oob = true %}{% include "partials/notification_badge.html" %}
+</div>
