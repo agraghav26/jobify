@@ -6,7 +6,7 @@ Phase 5.4 adds durable scraping, elapsed-time scheduling, and new-job notificati
 
 Phase 5.3 company discovery remains the sole admission authority. Enter only a company name: Jobify queues background probes, retains explainable evidence, and marks the company scrape-ready only after an exact Greenhouse or Lever Board ID passes strict endpoint verification. Workday, Ashby, custom, and other sources stay visible as unsupported. Discovery never starts a scrape and never changes jobs.
 
-Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Scheduling, notifications, and additional ATS ingestion adapters remain planned for later phases.
+Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4. Additional ATS adapters, matching/ranking, deeper application workflow, and application assistance remain future proposals.
 
 ## Quick start
 
@@ -63,4 +63,6 @@ The maintained documentation set is:
 - [docs/JOBIFY_GUIDE.md](docs/JOBIFY_GUIDE.md): canonical product behavior and architecture.
 - [docs/STATUS.md](docs/STATUS.md): current implementation state, verification, and next batch.
 - [docs/DECISIONS.md](docs/DECISIONS.md): important decisions and their rationale.
+- [docs/MARKET_RESEARCH.md](docs/MARKET_RESEARCH.md): dated public-product comparison and lessons.
+- [docs/ROADMAP.md](docs/ROADMAP.md): proposed personal-tool phases and decisions awaiting approval.
 - [PROJECT.md](PROJECT.md): original vision, not a current implementation contract.

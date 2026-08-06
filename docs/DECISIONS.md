@@ -43,8 +43,10 @@ for intentional smoke checks because external services are nondeterministic.
 
 `README.md` owns user entrypoints. `docs/JOBIFY_GUIDE.md` owns canonical behavior and
 architecture. `docs/STATUS.md` owns current capability, verification, and next work.
-`docs/DECISIONS.md` owns rationale. `PROJECT.md` preserves the original vision and is
-not evidence that a feature currently exists.
+`docs/DECISIONS.md` owns rationale. `docs/MARKET_RESEARCH.md` owns dated observations
+from public product sources. `docs/ROADMAP.md` owns unapproved future proposals and
+must not be treated as an implementation contract or locked decision. `PROJECT.md`
+preserves the original vision and is not evidence that a feature currently exists.
 
 ## D007 — Live filters replace results, not the page
 
@@ -118,3 +120,18 @@ SQLite is immediate operational authority; registry version 1 remains a durable 
 ## D018 — Discovery HTTP access is fail-closed
 
 All user and generated URL access passes one policy that accepts only public HTTP(S) hosts, rejects credentials/fragments/nonstandard ports/IP literals/local names, validates every DNS answer and redirect, forbids HTTPS downgrade, disables environment proxies, verifies TLS, limits redirects and decoded bytes, and records only bounded diagnostics and payload hashes. Supported ATS API URLs come only from fixed templates and validated Board IDs.
+
+## D019 — Browser autofill is reviewed; submission is always manual
+
+Jobify may use an explicitly paired local browser extension to preview and fill a
+supported application form from user-approved, versioned profile values and selected
+documents. It must leave unknown or ambiguous fields unresolved, never infer
+sensitive/legal declarations, and visibly identify every warning before the user
+proceeds.
+
+The extension never chooses a job, bypasses CAPTCHA or portal controls, clicks the
+final Submit action, or applies in the background. The user reviews the employer's
+real form and personally submits it. A detected success page may offer **Mark
+applied**, but Jobify changes workflow state only after explicit user confirmation.
+This boundary delivers repetitive-data convenience without silently making external
+representations on the user's behalf.

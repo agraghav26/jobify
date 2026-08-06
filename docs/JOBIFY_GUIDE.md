@@ -19,6 +19,11 @@ The supported lifecycle is:
 
 Per-company schedules, cron expressions, active windows, OS service installers, email/browser/WhatsApp notifications, Workday/Ashby/custom ingestion, LinkedIn ingestion, cross-source merging, matching/scoring, application submission, and public hosting remain out of scope.
 
+That sentence defines the implemented Phase 5.4 boundary, not a promise that every
+item is permanently rejected. Dated market observations and unapproved future
+proposals live separately in [MARKET_RESEARCH.md](MARKET_RESEARCH.md) and
+[ROADMAP.md](ROADMAP.md); neither changes this current product contract.
+
 ## 2. State and evidence
 
 Activation (`companies.is_watchlist`) and discovery state are independent.

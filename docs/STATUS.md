@@ -30,7 +30,7 @@ Last reviewed: 2026-08-02.
 
 ## Important current limits
 
-- Scheduling remains explicitly disabled until an operator enables it. Enabling never performs an immediate scrape.
+- Migration initializes scheduling disabled. Its current runtime state is operator-controlled and must be read from the Automation page or scheduler status; enabling never performs an immediate scrape.
 - A Board ID change is a new scope. Scraping the new Board ID never infers closure for jobs retained under the old Board ID.
 - Source closure reflects one authoritative public-board snapshot, not an employer guarantee. Original links may remain reachable or disappear.
 - There is no email/browser-push notification, LinkedIn ingestion, cross-source grouping, Workday/Ashby ingestion adapter, scoring, public hosting, or authentication.
@@ -38,9 +38,13 @@ Last reviewed: 2026-08-02.
 
 ## Recommended next batch
 
-1. Observe controlled manual and scheduled canaries before enabling Telegram.
-2. Keep additional ATS adapters and cross-source relationships separate; each future adapter must prove full-pagination completeness before absence can close.
-3. Consider retention only through a separately approved, explicit operator policy; Phase 5.4 never deletes automation or inbox history.
+1. Observe at least one due four-hour scheduled cycle and its request, reconciliation, inbox, and worker-health evidence while Telegram remains disabled.
+2. Implement planned Phase 5.5 **Unified Application Profile and Reviewed Autofill**: versioned local application facts, explicit extension pairing, fail-closed Greenhouse/Lever form previews, reviewed filling/document selection, and a user-controlled final Submit click.
+3. Keep autonomous submission, AI-generated screening answers, matching/scoring, resume-workspace redesign, and new ATS adapters outside that batch. Each future adapter must separately prove complete pagination before absence can close.
+
+The exact proposed scope, acceptance gates, implementation batches, and choices still
+awaiting approval are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
+[MARKET_RESEARCH.md](MARKET_RESEARCH.md).
 
 ## Verification contract
 
