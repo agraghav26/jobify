@@ -2,7 +2,7 @@
 
 This is the concise handoff for maintainers and coding agents. Runtime counts are not product truth because normal user activity and scrapes change them.
 
-Last reviewed: 2026-08-06.
+Last reviewed: 2026-08-07.
 
 ## Working now — Phase 5.5
 
@@ -68,4 +68,4 @@ The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). Th
 
 ## Last verification
 
-On 2026-08-06, `make check` passed and all 393 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, local HTML fixtures, and mocked transports. `npm run extension:check` passed all 39 TypeScript/security tests and built the extension; all 14 Mermaid diagrams validated. Two consecutive asset builds were byte-identical (`tailwind.css` SHA-256 `818e514c6a519f9c47d59b0eb5968b6fbae187347a7a00631946dadbca46d368`; `htmx.min.js` SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Two deterministic extension packages were byte-identical (ZIP SHA-256 `450f481883749355146013728777fe3202db1b1b7efa59e23f784792f1979ba2`). No live ATS application form was contacted or submitted, and no live smoke check was needed for this isolated Phase 5.5 implementation. Runtime counts are deliberately not frozen in documentation. The active database, running scheduler, private registry, browser installation, and Telegram configuration were not used or changed.
+On 2026-08-07, `make check` passed and all 395 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, backup directories, document stores, local HTML fixtures, and mocked transports. The active database, registry, managed-document inventory, and repository backup inventory remained byte-identical across the full suite. On 2026-08-06, `npm run extension:check` passed all 39 TypeScript/security tests and built the extension; all 14 Mermaid diagrams validated. Two consecutive asset builds were byte-identical (`tailwind.css` SHA-256 `818e514c6a519f9c47d59b0eb5968b6fbae187347a7a00631946dadbca46d368`; `htmx.min.js` SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Two deterministic extension packages were byte-identical (ZIP SHA-256 `450f481883749355146013728777fe3202db1b1b7efa59e23f784792f1979ba2`). No live ATS application form was contacted or submitted, and no live smoke check was needed for this isolated Phase 5.5 implementation. Runtime counts are deliberately not frozen in documentation. The running scheduler, browser installation, and Telegram configuration were not used or changed.

@@ -3,8 +3,29 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import httpx
+
+
+def test_live_server_runtime_paths_are_fully_isolated(live_server):
+    """The subprocess must never fall back to project runtime directories."""
+    temporary_root = Path(live_server["db_path"]).parent.resolve()
+    backup_dir = Path(live_server["backup_dir"]).resolve()
+    registry_path = Path(live_server["registry_path"]).resolve()
+    documents_dir = Path(live_server["documents_dir"]).resolve()
+    log_path = Path(live_server["log_path"]).resolve()
+
+    assert backup_dir == temporary_root / "runtime-backups"
+    assert registry_path == temporary_root / "missing-registry.yaml"
+    assert documents_dir == temporary_root / "application-documents"
+    assert log_path == temporary_root / "jobify.log"
+    assert backup_dir.is_dir()
+    assert list(backup_dir.glob(".migration-*.lock"))
+    assert all(
+        candidate.is_relative_to(temporary_root)
+        for candidate in (backup_dir, registry_path, documents_dir, log_path)
+    )
 
 
 def test_concurrent_pages_apis_and_writes_have_no_thread_or_lock_errors(live_server):
