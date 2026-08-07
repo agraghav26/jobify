@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture based on the public Greenhouse form structure observed 2026-08-06. No employer text, personal values, or executable portal code. -->
+<html lang="en"><body>
+  <main>
+    <form id="application-form">
+      <label for="first_name">First Name *</label>
+      <input id="first_name" name="first_name" autocomplete="given-name" required>
+      <label for="last_name">Last Name *</label>
+      <input id="last_name" name="last_name" autocomplete="family-name" required>
+      <label for="preferred_name">Preferred First Name</label>
+      <input id="preferred_name" name="preferred_name">
+      <label for="email">Email *</label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel" autocomplete="tel">
+      <label for="candidate-location">Current location</label>
+      <input id="candidate-location" name="candidate_location" role="combobox" aria-autocomplete="list">
+      <label for="resume">Resume/CV *</label>
+      <input id="resume" name="resume" type="file" accept=".pdf,.docx" style="display:none" required>
+      <label for="cover_letter">Cover Letter</label>
+      <input id="cover_letter" name="cover_letter" type="file" accept=".pdf,.docx" style="display:none">
+      <label for="question_100">Saved factual screening question?</label>
+      <select id="question_100" name="question_100"><option value="">Select</option><option value="yes">Yes</option><option value="no">No</option></select>
+      <label for="question_gender">Gender</label>
+      <select id="question_gender" name="demographic_gender"><option value="">Decline or select</option><option value="self">Self-described</option></select>
+      <label for="signature">I certify this application</label>
+      <input id="signature" name="legal_signature">
+      <button id="submit-application" type="submit">Submit application</button>
+    </form>
+  </main>
+</body></html>

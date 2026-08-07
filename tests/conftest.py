@@ -25,6 +25,9 @@ _AI_ENV_VARS = [
     "AUTOMATION_LEADER_HEARTBEAT", "AUTOMATION_LEASE_EXPIRY",
     "AUTOMATION_SHUTDOWN_TIMEOUT", "TELEGRAM_NOTIFICATIONS_ENABLED",
     "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GMAIL_CREDENTIALS_PATH",
+    "APPLICATION_DOCUMENTS_DIR", "APPLICATION_DOCUMENT_MAX_BYTES",
+    "AUTOFILL_BRIDGE_ENABLED", "AUTOFILL_DASHBOARD_ORIGIN",
+    "DASHBOARD_DEVELOPER_DOCS_ENABLED", "DASHBOARD_ALLOW_TESTSERVER",
 ]
 
 
@@ -91,10 +94,13 @@ def live_server(tmp_path):
         "PROFILE_PATH": str(tmp_path / "missing-profile.yaml"),
         "REGISTRY_PATH": str(tmp_path / "missing-registry.yaml"),
         "LOG_PATH": str(tmp_path / "jobify.log"),
+        "APPLICATION_DOCUMENTS_DIR": str(tmp_path / "application-documents"),
         "AI_PROVIDER": "ollama",
         "AI_MODEL_QUALITY": "test-model",
         "OLLAMA_BASE_URL": "http://127.0.0.1:1",
         "DISCOVERY_WORKER_ENABLED": "false",
+        "AUTOFILL_BRIDGE_ENABLED": "false",
+        "AUTOFILL_DASHBOARD_ORIGIN": f"http://127.0.0.1:{port}",
     })
     process = subprocess.Popen(
         [

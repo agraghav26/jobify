@@ -12,7 +12,11 @@ def test_concurrent_pages_apis_and_writes_have_no_thread_or_lock_errors(live_ser
     job_id = live_server["job_id"]
     operations = []
     for index in range(60):
-        if index % 5 == 0:
+        if index % 11 == 0:
+            operations.append(("GET", "/application-profile", None))
+        elif index % 7 == 0:
+            operations.append(("GET", "/api/application-profile", None))
+        elif index % 5 == 0:
             status = ["new", "applied", "interview", "offer", "rejected"][index % 5]
             operations.append(("PATCH", f"/api/jobs/{job_id}/status", {"status": status}))
         elif index % 4 == 0:

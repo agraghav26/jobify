@@ -39,6 +39,30 @@ def test_enable_waits_interval_and_forward_jump_coalesces(tmp_path):
     conn.close()
 
 
+def test_slightly_late_due_boundary_is_not_labeled_catch_up(tmp_path):
+    path = tmp_path / "schedule.db"
+    init_db(path, backup_dir=tmp_path / "backups")
+    conn = get_connection(path)
+    start = datetime(2026, 8, 2, tzinfo=timezone.utc)
+    initial = get_schedule(conn)
+    update_schedule(
+        conn, revision=initial["revision"], enabled=True,
+        interval_minutes=240, timezone_name="Asia/Kolkata", clock=lambda: start,
+    )
+
+    request = materialize_due_request(
+        conn, clock=lambda: start + timedelta(hours=4, seconds=30)
+    )
+
+    assert request["trigger"] == "scheduled"
+    assert request["missed_interval_count"] == 0
+    event = conn.execute(
+        "SELECT event_kind FROM scrape_schedule_events ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert event["event_kind"] == "due"
+    conn.close()
+
+
 def test_schedule_revision_timezone_and_interval_validation(tmp_path):
     path = tmp_path / "schedule.db"
     init_db(path, backup_dir=tmp_path / "backups")

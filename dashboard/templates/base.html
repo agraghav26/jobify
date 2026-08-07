@@ -3,16 +3,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false}'>
     <title>{% block title %}Jobify{% endblock %}</title>
     <link rel="stylesheet" href="/static/css/tailwind.css">
     <link rel="stylesheet" href="/static/css/custom.css">
     <script src="/static/vendor/htmx-2.0.4.min.js" defer></script>
+    <script src="/static/js/dashboard.js" defer></script>
 </head>
 <body class="bg-gray-50 min-h-screen">
     <!-- Mobile nav toggle -->
     <div class="lg:hidden flex items-center justify-between bg-white border-b px-4 py-3">
         <a href="/" class="text-xl font-bold text-primary">Jobify</a>
-        <button onclick="document.getElementById('sidebar').classList.toggle('hidden')"
+        <button type="button" data-mobile-nav-toggle aria-controls="sidebar" aria-expanded="false"
                 class="text-gray-600 hover:text-gray-900">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
@@ -59,6 +61,11 @@
                     <span class="w-5 mr-3 text-center" aria-hidden="true">◉</span>
                     Inbox
                     {% include "partials/notification_badge.html" %}
+                </a>
+                <a href="/application-profile" class="flex items-center px-3 py-2 rounded-lg text-sm font-medium
+                    {% if '/application-profile' in request.url.path %}bg-primary/10 text-primary{% else %}text-gray-700 hover:bg-gray-100{% endif %}">
+                    <span class="w-5 mr-3 text-center" aria-hidden="true">&#9782;</span>
+                    Application Profile
                 </a>
             </nav>
         </aside>

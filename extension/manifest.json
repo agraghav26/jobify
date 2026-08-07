@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "Jobify Reviewed Autofill",
+  "description": "Preview and fill approved Jobify profile facts on supported application forms. Jobify never submits.",
+  "version": "0.5.5",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage",
+    "sidePanel"
+  ],
+  "optional_host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "action": {
+    "default_title": "Open Jobify Reviewed Autofill"
+  },
+  "commands": {
+    "open-reviewed-autofill": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+J",
+        "mac": "MacCtrl+Shift+J"
+      },
+      "description": "Open Jobify Reviewed Autofill for the active application tab"
+    }
+  },
+  "background": {
+    "service_worker": "background/service_worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+  }
+}

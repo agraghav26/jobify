@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import shutil
 import sqlite3
+import stat
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
@@ -51,7 +52,7 @@ def test_v1_is_backed_up_verified_and_upgraded_without_row_loss(tmp_path):
     init_db(path, backup_dir=backup_dir)
 
     after = capture_snapshot(path)
-    assert after.version == latest_schema_version() == 4
+    assert after.version == latest_schema_version() == 5
     assert after.identity_hash == before.identity_hash
     assert after.source_job_hash == before.source_job_hash
     assert after.user_job_hash == before.user_job_hash
@@ -67,32 +68,43 @@ def test_v1_is_backed_up_verified_and_upgraded_without_row_loss(tmp_path):
     assert row == ("open", None, None, None)
     conn.close()
 
-    backups = list(backup_dir.glob("jobify-pre-migration-v1-to-v4-*.db"))
+    backups = list(backup_dir.glob("jobify-pre-migration-v1-to-v5-*.db"))
     assert len(backups) == 1
     backup = backups[0]
     sidecar = backup.with_suffix(".db.sha256")
     expected = sidecar.read_text(encoding="utf-8").split()[0]
     assert hashlib.sha256(backup.read_bytes()).hexdigest() == expected
     assert capture_snapshot(backup) == before
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(backup.stat().st_mode) == 0o600
+    assert stat.S_IMODE(sidecar.stat().st_mode) == 0o600
 
     init_db(path, backup_dir=backup_dir)
-    assert list(backup_dir.glob("jobify-pre-migration-v1-to-v4-*.db")) == backups
+    assert list(backup_dir.glob("jobify-pre-migration-v1-to-v5-*.db")) == backups
 
 
-def test_fresh_database_initializes_directly_at_v4_without_backup(tmp_path):
+def test_fresh_database_initializes_directly_at_v5_without_backup(tmp_path):
     path = tmp_path / "fresh.db"
     backup_dir = tmp_path / "backups"
+    backup_dir.mkdir(mode=0o755)
+    retained = backup_dir / "retained-pre-v5.db"
+    retained.write_bytes(b"private historical fixture")
+    retained.chmod(0o644)
     init_db(path, backup_dir=backup_dir)
     assert capture_snapshot(path).version == latest_schema_version()
-    assert not list(backup_dir.glob("*.db"))
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
+    assert stat.S_IMODE(retained.stat().st_mode) == 0o600
+    assert list(backup_dir.glob("*.db")) == [retained]
 
 
 def test_concurrent_initializers_create_exactly_one_migration_backup(tmp_path):
     path, backup_dir, _job_id = _v1_database(tmp_path)
     with ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(lambda _index: init_db(path, backup_dir=backup_dir), range(6)))
-    assert capture_snapshot(path).version == 4
-    assert len(list(backup_dir.glob("jobify-pre-migration-v1-to-v4-*.db"))) == 1
+    assert capture_snapshot(path).version == 5
+    assert len(list(backup_dir.glob("jobify-pre-migration-v1-to-v5-*.db"))) == 1
 
 
 def test_migration_failure_leaves_v1_unchanged(tmp_path):
@@ -114,7 +126,7 @@ def test_post_verification_failure_restores_verified_v1(tmp_path):
         with pytest.raises(RuntimeError, match="was restored"):
             init_db(path, backup_dir=backup_dir)
     assert capture_snapshot(path) == before
-    assert len(list(backup_dir.glob("jobify-diagnostic-v1-to-v4-*.db"))) == 1
+    assert len(list(backup_dir.glob("jobify-diagnostic-v1-to-v5-*.db"))) == 1
 
 
 def test_diagnostic_capture_failure_still_restores_v1(tmp_path):
@@ -289,7 +301,7 @@ def test_v3_with_legitimate_history_upgrades_without_empty_history_failure(tmp_p
     backups = tmp_path / "backups"
     init_db(path, backup_dir=backups)
     after = capture_snapshot(path)
-    assert after.version == 4
+    assert after.version == 5
     for table in before.table_counts:
         assert after.table_counts[table] == before.table_counts[table]
         retained_columns = before.table_columns[table]
@@ -300,7 +312,74 @@ def test_v3_with_legitimate_history_upgrades_without_empty_history_failure(tmp_p
         finally:
             conn.close()
         assert len(rows) == before.table_counts[table]
-    assert len(list(backups.glob("jobify-pre-migration-v3-to-v4-*.db"))) == 1
+    assert len(list(backups.glob("jobify-pre-migration-v3-to-v5-*.db"))) == 1
+
+
+def test_v4_active_schedule_and_application_upgrade_to_v5_without_backfill(tmp_path):
+    path = tmp_path / "active-v4.db"
+    directory = tmp_path / "v4-migrations"
+    directory.mkdir()
+    source_dir = Path(__file__).resolve().parent.parent / "migrations"
+    for name in (
+        "001_phase_5_1.sql", "002_source_lifecycle.sql",
+        "003_company_discovery.sql", "004_scheduling_notifications.sql",
+    ):
+        shutil.copy2(source_dir / name, directory / name)
+    migrate(path, directory)
+    conn = get_connection(path)
+    company_id = add_company(
+        conn, name="Retained v4", ats_platform="greenhouse",
+        ats_slug="retained-v4", is_watchlist=True,
+    )
+    job_id = add_job(
+        conn, source="greenhouse", source_scope="retained-v4",
+        source_job_id="job-1", title="Retained Application",
+        company_id=company_id,
+    )
+    update_job_status(conn, job_id, "applied")
+    now = "2026-08-06T04:00:00+00:00"
+    conn.execute(
+        """UPDATE scrape_schedule_state
+           SET enabled=1, interval_minutes=240, display_timezone='Asia/Kolkata',
+               next_due_at='2026-08-06T08:00:00+00:00', revision=7,
+               updated_at=? WHERE singleton_id=1""",
+        (now,),
+    )
+    conn.execute(
+        """INSERT INTO scrape_schedule_events(
+               event_kind, old_revision, new_revision, reason, occurred_at
+           ) VALUES ('enabled', 6, 7, 'retained v4 event', ?)""",
+        (now,),
+    )
+    conn.close()
+    before = capture_snapshot(path)
+
+    backups = tmp_path / "backups"
+    init_db(path, backup_dir=backups)
+
+    after = capture_snapshot(path)
+    assert after.version == 5
+    for table in before.table_counts:
+        assert after.table_counts[table] == before.table_counts[table]
+        assert after.table_hashes[table] == before.table_hashes[table]
+    conn = sqlite3.connect(path)
+    assert conn.execute(
+        """SELECT enabled, interval_minutes, display_timezone, next_due_at, revision
+           FROM scrape_schedule_state WHERE singleton_id=1"""
+    ).fetchone() == (
+        1, 240, "Asia/Kolkata", "2026-08-06T08:00:00+00:00", 7
+    )
+    assert conn.execute(
+        "SELECT active_revision_id, revision FROM application_profile_state"
+    ).fetchone() == (None, 0)
+    for table in (
+        "application_profile_revisions", "application_documents",
+        "application_document_versions", "extension_pairings", "autofill_sessions",
+        "autofill_events", "job_workflow_events", "application_submissions",
+    ):
+        assert conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0] == 0
+    conn.close()
+    assert len(list(backups.glob("jobify-pre-migration-v4-to-v5-*.db"))) == 1
 
 
 def test_004_failure_rolls_back_the_full_v1_pending_chain(tmp_path):

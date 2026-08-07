@@ -9,11 +9,35 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 
 _CONFIGURED = False
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+"),
+    re.compile(r"(?i)((?:pairing[_ -]?code|credential|access[_ -]?token)\s*[:=]\s*)[^\s,;]+"),
+    re.compile(r"https://api\.telegram\.org/bot[^/\s]+", re.IGNORECASE),
+)
+
+
+def redact_log_text(value: object) -> str:
+    """Remove known credential shapes without attempting to log private payloads."""
+    text = str(value)
+    for pattern in _SECRET_PATTERNS:
+        text = pattern.sub(lambda match: f"{match.group(1)}[REDACTED]" if match.lastindex else "https://api.telegram.org/bot[REDACTED]", text)
+    return text
+
+
+class _SecretRedactionFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        rendered = record.getMessage()
+        redacted = redact_log_text(rendered)
+        if redacted != rendered:
+            record.msg = redacted
+            record.args = ()
+        return True
 
 
 def configure_logging(
@@ -39,6 +63,7 @@ def configure_logging(
 
     console = logging.StreamHandler()
     console.setLevel(numeric_level)
+    console.addFilter(_SecretRedactionFilter())
     console.setFormatter(logging.Formatter(
         "%(asctime)s  %(levelname)-8s  %(name)s  %(message)s", datefmt="%H:%M:%S"
     ))
@@ -51,6 +76,7 @@ def configure_logging(
             path, maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
         )
         file_handler.setLevel(numeric_level)
+        file_handler.addFilter(_SecretRedactionFilter())
         file_handler.setFormatter(logging.Formatter(
             "%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",

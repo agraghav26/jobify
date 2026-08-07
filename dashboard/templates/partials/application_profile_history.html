@@ -1,0 +1,24 @@
+<section class="bg-white rounded-lg shadow-sm border p-5">
+    <h2 class="font-semibold text-gray-900">Revision history</h2>
+    {% if profile_revisions %}
+    <ol class="mt-4 space-y-3">
+        {% for revision in profile_revisions %}
+        <li class="border rounded-lg p-3 text-sm {% if profile_state.active_revision and revision.id == profile_state.active_revision.id %}border-indigo-300 bg-indigo-50{% endif %}">
+            <div class="flex justify-between gap-2">
+                <span class="font-medium">Revision {{ revision.revision_number }}</span>
+                <span class="text-xs text-gray-500">{{ revision.approved_at | timeago }}</span>
+            </div>
+            <p class="text-xs text-gray-500 mt-1">{{ revision.facts_hash[:12] }}…</p>
+            {% if not profile_state.active_revision or revision.id != profile_state.active_revision.id %}
+            <button type="button" class="profile-activate mt-2 text-xs text-primary hover:underline"
+                    data-revision-id="{{ revision.id }}">Activate this revision</button>
+            {% else %}
+            <span class="inline-block mt-2 text-xs font-medium text-indigo-700">Active</span>
+            {% endif %}
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <p class="text-sm text-gray-500 mt-3">No approved revision yet.</p>
+    {% endif %}
+</section>

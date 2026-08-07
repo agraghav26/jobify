@@ -1,0 +1,54 @@
+{
+  "valid": [
+    {
+      "url": "https://boards.greenhouse.io/sample_board/jobs/1234567",
+      "platform": "greenhouse",
+      "source_scope": "sample_board",
+      "source_job_id": "1234567",
+      "canonical_url": "https://boards.greenhouse.io/sample_board/jobs/1234567"
+    },
+    {
+      "url": "https://job-boards.greenhouse.io/sample-board/jobs/987654",
+      "platform": "greenhouse",
+      "source_scope": "sample-board",
+      "source_job_id": "987654",
+      "canonical_url": "https://job-boards.greenhouse.io/sample-board/jobs/987654"
+    },
+    {
+      "url": "https://jobs.lever.co/sample-board/123e4567-e89b-42d3-a456-426614174000",
+      "platform": "lever",
+      "source_scope": "sample-board",
+      "source_job_id": "123e4567-e89b-42d3-a456-426614174000",
+      "canonical_url": "https://jobs.lever.co/sample-board/123e4567-e89b-42d3-a456-426614174000"
+    },
+    {
+      "url": "https://jobs.lever.co/sample-board/123e4567-e89b-42d3-a456-426614174000/apply",
+      "platform": "lever",
+      "source_scope": "sample-board",
+      "source_job_id": "123e4567-e89b-42d3-a456-426614174000",
+      "canonical_url": "https://jobs.lever.co/sample-board/123e4567-e89b-42d3-a456-426614174000/apply"
+    }
+  ],
+  "invalid": [
+    "http://boards.greenhouse.io/sample/jobs/123",
+    "https://boards.greenhouse.io/sample/jobs/123?gh_jid=123",
+    "https://boards.greenhouse.io/sample/jobs/123#apply",
+    "https://boards.greenhouse.io/embed/job_app?for=sample",
+    "https://boards-api.greenhouse.io/v1/boards/sample/jobs",
+    "https://job-boards.eu.greenhouse.io/sample/jobs/123",
+    "https://careers.example.test/sample/jobs/123",
+    "https://jobs.lever.co/sample/not-a-uuid/apply",
+    "https://jobs.lever.co/sample/123e4567-e89b-42d3-a456-426614174000/apply/extra",
+    "https://jobs.lever.co/sample//123e4567-e89b-42d3-a456-426614174000/apply",
+    "https://jobs.lever.co/sample/123e4567-e89b-42d3-a456-426614174000/apply/",
+    "https://api.lever.co/v0/postings/sample",
+    "https://user@jobs.lever.co/sample/123e4567-e89b-42d3-a456-426614174000/apply",
+    "https://jobs.lever.co:444/sample/123e4567-e89b-42d3-a456-426614174000/apply",
+    "https://jobs.lever.co./sample/123e4567-e89b-42d3-a456-426614174000/apply",
+    "https://boards.greenhouse.io/%73ample/jobs/123",
+    "https://boards.greenhouse.io/sample/jobs/%31%32%33",
+    "https://jobs.lever.co/%73ample/123e4567-e89b-42d3-a456-426614174000/apply",
+    "javascript:alert(1)",
+    "not a url"
+  ]
+}

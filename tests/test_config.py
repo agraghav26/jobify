@@ -35,6 +35,10 @@ class TestConfigNoFiles:
         assert config.automation_worker_enabled is True
         assert config.scrape_concurrency == 3
         assert config.telegram_notifications_enabled is False
+        assert config.autofill_bridge_enabled is False
+        assert config.autofill_dashboard_origin == "http://127.0.0.1:8000"
+        assert config.application_document_max_bytes == 10 * 1024 * 1024
+        assert config.dashboard_allow_testserver is False
 
     def test_user_profile_is_none_when_missing(self, tmp_path):
         config = Config(
@@ -122,6 +126,25 @@ class TestAIConfiguration:
         tmp_env.write_text("SCRAPE_CONCURRENCY=4\n")
         with pytest.raises(ValueError, match="SCRAPE_CONCURRENCY"):
             Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+
+    def test_autofill_origin_must_be_exact_ipv4_loopback(self, tmp_env, tmp_profile):
+        tmp_env.write_text("AUTOFILL_DASHBOARD_ORIGIN=http://localhost:8000\n")
+        with pytest.raises(ValueError, match="AUTOFILL_DASHBOARD_ORIGIN"):
+            Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+
+    def test_autofill_bridge_requires_explicit_enable(self, tmp_env, tmp_profile):
+        tmp_env.write_text(
+            "AUTOFILL_BRIDGE_ENABLED=true\n"
+            "AUTOFILL_DASHBOARD_ORIGIN=http://127.0.0.1:9123\n"
+        )
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.autofill_bridge_enabled is True
+        assert config.autofill_dashboard_origin == "http://127.0.0.1:9123"
+
+    def test_testserver_host_requires_explicit_test_switch(self, tmp_env, tmp_profile):
+        tmp_env.write_text("DASHBOARD_ALLOW_TESTSERVER=true\n")
+        config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
+        assert config.dashboard_allow_testserver is True
 
 
 class TestUserProfile:

@@ -1,0 +1,24 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture based on a generic Greenhouse dynamic-section contract. -->
+<html lang="en"><body>
+  <form id="application-form">
+    <section class="employment-entry" data-jobify-section="employment">
+      <label>Current employer <input name="employment[0][employer]"></label>
+      <label>Job title <input name="employment[0][title]"></label>
+      <label>Work location <input name="employment[0][location]"></label>
+      <label>Start date <input name="employment[0][start]" type="month"></label>
+      <label>End date <input name="employment[0][end]" type="month"></label>
+      <label>Currently work here <input name="employment[0][current]" type="checkbox"></label>
+    </section>
+    <button id="add-employment" type="button">Add another position</button>
+    <section class="education-entry" data-jobify-section="education">
+      <label>School <input name="education[0][school]"></label>
+      <label>Degree <input name="education[0][degree]"></label>
+      <label>Field of study <input name="education[0][field]"></label>
+      <label>Graduation date <input name="education[0][end]" type="month"></label>
+      <label>GPA <input name="education[0][gpa]" type="number"></label>
+    </section>
+    <button id="add-education" type="button">Add another education</button>
+    <button id="submit-application" type="submit">Submit application</button>
+  </form>
+</body></html>

@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 from dotenv import dotenv_values
@@ -22,6 +23,26 @@ SUPPORTED_AI_PROVIDERS = {"anthropic", "openai", "ollama"}
 def _runtime_path(value: str | None, default: str) -> Path:
     path = Path(value or default).expanduser()
     return path if path.is_absolute() else PROJECT_ROOT / path
+
+
+def _loopback_origin(value: str | None) -> str:
+    """Validate the one exact HTTP origin used by the local dashboard bridge."""
+    origin = (value or "http://127.0.0.1:8000").strip().rstrip("/")
+    parsed = urlsplit(origin)
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname != "127.0.0.1"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+        or parsed.port is None
+    ):
+        raise ValueError(
+            "AUTOFILL_DASHBOARD_ORIGIN must be an exact http://127.0.0.1:PORT origin"
+        )
+    return f"http://127.0.0.1:{parsed.port}"
 
 
 class Settings:
@@ -48,6 +69,9 @@ class Settings:
         self.registry_path = _runtime_path(registry_value, "company_registry.yaml")
         self.log_path = _runtime_path(value("LOG_PATH"), "logs/jobify.log")
         self.backup_dir = _runtime_path(value("BACKUP_DIR"), "backups")
+        self.application_documents_dir = _runtime_path(
+            value("APPLICATION_DOCUMENTS_DIR"), "private/application_documents"
+        )
         self.log_level = (value("LOG_LEVEL", "INFO") or "INFO").upper()
 
         def integer(name: str, default: int, minimum: int, maximum: int) -> int:
@@ -99,6 +123,32 @@ class Settings:
         self.automation_lease_expiry = number("AUTOMATION_LEASE_EXPIRY", 30, 10, 120)
         self.automation_shutdown_timeout = number(
             "AUTOMATION_SHUTDOWN_TIMEOUT", 10, 1, 60
+        )
+
+        # The reviewed-autofill bridge is deliberately opt-in even after the
+        # schema and dashboard profile editor are available.
+        self.autofill_bridge_enabled = (
+            (value("AUTOFILL_BRIDGE_ENABLED", "false") or "false").strip().lower()
+            in {"1", "true", "yes", "on"}
+        )
+        self.autofill_dashboard_origin = _loopback_origin(
+            value("AUTOFILL_DASHBOARD_ORIGIN", "http://127.0.0.1:8000")
+        )
+        self.application_document_max_bytes = integer(
+            "APPLICATION_DOCUMENT_MAX_BYTES", 10 * 1024 * 1024,
+            1024, 10 * 1024 * 1024,
+        )
+        self.dashboard_developer_docs_enabled = (
+            (value("DASHBOARD_DEVELOPER_DOCS_ENABLED", "false") or "false")
+            .strip().lower() in {"1", "true", "yes", "on"}
+        )
+        # Starlette's synthetic ``testserver`` Host is never accepted in a
+        # production-default configuration.  In-process tests that need it
+        # must opt in explicitly; normal tests should prefer the literal
+        # configured 127.0.0.1 origin.
+        self.dashboard_allow_testserver = (
+            (value("DASHBOARD_ALLOW_TESTSERVER", "false") or "false")
+            .strip().lower() in {"1", "true", "yes", "on"}
         )
 
         provider = (value("AI_PROVIDER") or "").strip().lower()

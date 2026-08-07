@@ -2,11 +2,13 @@
 
 Jobify is a local, single-user job-search inbox for Greenhouse and Lever career boards. It preserves every source occurrence by `(source, source_scope, source_job_id)`, provides a localhost dashboard for review and application tracking, and can optionally tailor a resume through Anthropic, OpenAI, or a keyless local Ollama model.
 
-Phase 5.4 adds durable scraping, elapsed-time scheduling, and new-job notifications. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule starts disabled, defaults to four hours, and waits one full interval when enabled. The dashboard inbox receives only newly inserted jobs confirmed by a complete authoritative snapshot. Optional Telegram digests are disabled unless the enable flag, token, and chat ID are all present.
+Phase 5.5 adds a private, immutable application-profile timeline and reviewed browser autofill. A locally paired Chromium Manifest V3 extension can preview deterministic mappings for retained Greenhouse and Lever application pages, then fill only actions the user approves. Unknown or ambiguous fields stay unresolved, sensitive declarations require per-form confirmation, and the extension has no submit operation. The user reviews the employer form, personally clicks Submit, and then explicitly confirms **Mark applied** in Jobify.
+
+Phase 5.4 provides the durable scraping foundation. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule defaults to four hours and is controlled independently from scraping already in progress. Optional Telegram digests remain disabled unless the enable flag, token, and chat ID are all present.
 
 Phase 5.3 company discovery remains the sole admission authority. Enter only a company name: Jobify queues background probes, retains explainable evidence, and marks the company scrape-ready only after an exact Greenhouse or Lever Board ID passes strict endpoint verification. Workday, Ashby, custom, and other sources stay visible as unsupported. Discovery never starts a scrape and never changes jobs.
 
-Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4. Additional ATS adapters, matching/ranking, deeper application workflow, and application assistance remain future proposals.
+Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4; reviewed Greenhouse/Lever autofill is implemented in Phase 5.5. Matching/ranking, additional ATS adapters, autonomous submission, and deeper follow-up workflow remain future proposals.
 
 ## Quick start
 
@@ -24,7 +26,7 @@ make dashboard
 
 Open <http://127.0.0.1:8000>. AI is optional. Anthropic/OpenAI require an API key and model; Ollama requires only a model and reachable local server.
 
-On the first Phase 5.4 startup, an existing versioned database is migrated automatically to schema v4. Jobify locks the database, re-reads its version, creates one verified online backup, applies the entire pending migration chain in one transaction, verifies every retained table/column hash (including legitimate Phase 5.3 history), and restores the backup if post-commit verification fails. The v4 schedule is disabled and no request or notification history is fabricated. Do not use `rebuild-db` as an upgrade path.
+On the first Phase 5.5 startup, an existing versioned database is migrated automatically to schema v5. Jobify locks the database, re-reads its version, creates one verified online backup, applies the entire pending migration chain in one transaction, verifies every retained table/column hash, and restores the backup if post-commit verification fails. Migration 005 creates one inactive profile state and no profile revision, document, pairing, autofill, workflow, or submission history. It does not change the current schedule or Telegram state. Do not use `rebuild-db` as an upgrade path.
 
 The dashboard is the normal day-to-day interface: manage companies, run a scrape,
 browse/filter jobs, update application status, inspect history, and tailor a resume.
@@ -52,9 +54,28 @@ make scrape ARGS="--company 'Example' --no-wait"
 make scheduler ARGS="status"
 make scheduler ARGS="enable --interval-minutes 240 --timezone Asia/Kolkata"
 make scheduler ARGS="worker"   # optional foreground worker
+make private-data-backup       # verified SQLite + managed-document backup
+make extension-check          # strict typecheck, fixture/security tests, build
+make extension-package        # deterministic local Chromium ZIP
 make dashboard        # production-style localhost server
 make dashboard-dev    # localhost server with reload
 ```
+
+## Reviewed autofill setup
+
+Application facts and managed PDF/DOCX copies are private local data. First create and approve a profile from **Application Profile** in the dashboard and import the document versions you want to use. Back up SQLite and the managed document directory together with `make private-data-backup`.
+
+The browser bridge is deliberately off by default. To opt in, set these exact local values in `.env`, restart the dashboard, and keep Telegram disabled unless separately desired:
+
+```dotenv
+AUTOFILL_BRIDGE_ENABLED=true
+AUTOFILL_DASHBOARD_ORIGIN=http://127.0.0.1:8000
+TELEGRAM_NOTIFICATIONS_ENABLED=false
+```
+
+Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Create a five-minute pairing code on Jobify's Application Profile page and enter it in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side.
+
+On an exact retained Greenhouse or Lever application URL, open the extension, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and then choose **Fill reviewed fields**. A changed form invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
 
 `company_registry.yaml`, `user_profile.yaml`, `.env`, databases, logs, and backups are private/ignored. `companies.txt` remains supported only as a deprecated name-import format.
 

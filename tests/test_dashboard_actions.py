@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from core.db import add_company, add_job, get_connection, init_db
+from core.db import add_company, add_job, get_connection, init_db, update_job_status
 from dashboard.deps import get_db
 
 
@@ -56,12 +56,33 @@ def action_client(tmp_path):
             connection.close()
 
     app.dependency_overrides[get_db] = override_db
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1:8000") as client:
         yield client, str(db_path), active_id, inactive_id, job_id
     app.dependency_overrides.clear()
 
 
 def test_htmx_status_uses_form_body_and_syncs_application(action_client):
+    client, db_path, _active_id, _inactive_id, job_id = action_client
+    conn = get_connection(db_path)
+    # Seed a pre-5.5 applied record through the core lifecycle primitive.  The
+    # dashboard may advance it, while new direct Applied transitions are gated.
+    update_job_status(conn, job_id, "applied")
+    conn.close()
+    response = client.post(
+        f"/actions/jobs/{job_id}/status",
+        data={"status": "interview"},
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "Current: Interview" in response.text
+    conn = get_connection(db_path)
+    application = conn.execute("SELECT * FROM applications WHERE job_id=?", (job_id,)).fetchone()
+    assert application["status"] == "interview"
+    conn.close()
+
+
+def test_htmx_direct_applied_requires_explicit_confirmation(action_client):
     client, db_path, _active_id, _inactive_id, job_id = action_client
     response = client.post(
         f"/actions/jobs/{job_id}/status",
@@ -69,11 +90,12 @@ def test_htmx_status_uses_form_body_and_syncs_application(action_client):
         headers={"HX-Request": "true"},
     )
     assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/html")
-    assert "Current: Applied" in response.text
+    assert "personally submitted" in response.text
     conn = get_connection(db_path)
-    application = conn.execute("SELECT * FROM applications WHERE job_id=?", (job_id,)).fetchone()
-    assert application["status"] == "applied"
+    assert conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()[0] == "new"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM applications WHERE job_id=?", (job_id,)
+    ).fetchone()[0] == 0
     conn.close()
 
 

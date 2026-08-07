@@ -1,10 +1,11 @@
 # Jobify product roadmap
 
-Status: proposal for discussion; not an implementation contract
+Status: Phase 5.5 implemented; later phases remain proposals
 
 Proposed: 2026-08-02
+Phase 5.5 implemented: 2026-08-06
 
-Current implemented phase: 5.4
+Current implemented phase: 5.5
 
 ## Document boundary
 
@@ -27,10 +28,10 @@ copy of a global job marketplace. It should help one user answer five questions:
 5. What did I apply to, what happens next, and what outcomes should inform my future
    choices?
 
-The implementation order should follow those questions. Phase 5.4 already provides
-the reliable answer to the first. The user selected a reviewed browser-autofill flow
-as the next practical capability; its structured profile will also become an input to
-the second and third questions in the following matching phase.
+The implementation order follows those questions. Phase 5.4 provides the reliable
+answer to the first. Phase 5.5 implements the selected reviewed browser-autofill flow;
+its structured profile can also become an input to the second and third questions in
+the following matching phase.
 
 ## Current foundation — Phase 5.4
 
@@ -44,14 +45,15 @@ Already implemented:
 - optional Telegram delivery, disabled unless explicitly configured;
 - a local five-state application workflow and transient resume-tailoring preview.
 
-The important gaps are matching/ranking, a structured preference profile, persistent
-job-specific application material, deeper follow-up workflow, broader source
-coverage, and reviewed application assistance.
+The remaining important gaps are matching/ranking, a structured preference profile,
+job-specific generated material, deeper follow-up workflow, and broader source
+coverage.
 
-## Planned Phase 5.5 — Unified Application Profile and Reviewed Autofill
+## Implemented Phase 5.5 — Unified Application Profile and Reviewed Autofill
 
-Product boundary approved: 2026-08-02. The user wants application forms filled from
-saved details, with a mandatory review and a user-controlled final Submit click.
+Product boundary approved: 2026-08-02. Implemented: 2026-08-06. The user gets
+application forms filled from saved details, with mandatory preview/review and a
+user-controlled final Submit click.
 
 ### Outcome
 
@@ -166,7 +168,7 @@ employer response bodies.
 
 ### Acceptance gates
 
-Phase 5.5 is complete only when all of the following are true:
+Phase 5.5 was implemented against these gates:
 
 1. A paired extension can preview and fill representative Greenhouse and Lever test
    fixtures from a versioned temporary profile without accessing the active database.
@@ -194,7 +196,7 @@ Phase 5.5 is complete only when all of the following are true:
 12. Migration, backup, source lifecycle, scheduler, inbox, and Telegram regression
     contracts remain unchanged.
 
-### Suggested implementation batches
+### Delivered implementation batches
 
 1. **Profile contract:** versioned schema, validation, sensitive-field boundary,
    document metadata, settings UI, migration, and privacy tests.

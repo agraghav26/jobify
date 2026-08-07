@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Synthetic local fixture for stale-between-actions rollback. No employer or applicant data. -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Reviewed autofill stale race fixture</title></head>
+<body>
+  <form id="application_form">
+    <label for="first_name">First Name</label>
+    <input id="first_name" name="first_name" autocomplete="given-name">
+    <label for="last_name">Last Name</label>
+    <input id="last_name" name="last_name" autocomplete="family-name">
+    <button id="submit-application" type="submit">Submit application</button>
+  </form>
+  <script>
+    window.__jobifySubmitCount = 0;
+    window.__jobifyFinalClickCount = 0;
+    document.querySelector('#application_form').addEventListener('submit', event => {
+      window.__jobifySubmitCount += 1;
+      event.preventDefault();
+    });
+    document.querySelector('#submit-application').addEventListener('click', () => {
+      window.__jobifyFinalClickCount += 1;
+    });
+    document.querySelector('#first_name').addEventListener('input', event => {
+      if (event.currentTarget.value === 'Saved Given Name') {
+        // Simulates an ATS framework synchronously changing a later field.
+        document.querySelector('#last_name').value = 'Applicant changed this';
+      }
+    });
+  </script>
+</body>
+</html>

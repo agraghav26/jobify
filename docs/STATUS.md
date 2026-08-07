@@ -2,9 +2,19 @@
 
 This is the concise handoff for maintainers and coding agents. Runtime counts are not product truth because normal user activity and scrapes change them.
 
-Last reviewed: 2026-08-02.
+Last reviewed: 2026-08-06.
 
-## Working now — Phase 5.4
+## Working now — Phase 5.5
+
+- SQLite schema v5 provides one authoritative immutable application-profile timeline, separately serialized sensitive facts, document defaults, and per-job pinned selections.
+- Managed resume and cover-letter versions are private immutable PDF/DOCX copies with opaque storage names, content/type/size/hash validation, archival without deletion, and a verified database-plus-document backup command.
+- The Application Profile dashboard provides structured editing, normalization review before approval, revision history/reactivation, document/version management, exact screening answers, and explicit sensitive declarations.
+- The reviewed-autofill bridge is disabled by default. When explicitly enabled, it requires exact loopback Host/origin controls, CSRF protection for dashboard writes, protocol and installation headers, an exact paired Chromium origin, hashed credentials, and short-lived fill capabilities.
+- The Chromium Manifest V3 extension uses active-tab access and optional localhost permission, supports known Greenhouse and Lever forms, and has no persistent ATS host permission or third-party network dependency.
+- Every fill begins with a non-mutating preview. Server and extension independently fail closed for unknown, ambiguous, sensitive, prohibited, stale, or unsupported fields; sensitive actions require per-form reconfirmation.
+- Preview and plan fingerprints bind the target, form state, profile revision, selected documents, and actions. A stale form is rolled back before Jobify reports it safe; any incomplete rollback is instead shown as a prominent manual-fallback warning naming the possibly changed fields. Dynamic sections use a separate guarded add-and-repreview pass.
+- Approved document bytes are capability-scoped to the exact selected upload action. Native form events and browser validation remain intact; one-shot undo keeps prior values only in page memory and persists sanitized counts.
+- Jobify never clicks final Submit. A job gains one immutable application-submission record only after the user explicitly confirms they personally submitted; retries are idempotent.
 
 - All scrape entrypoints use durable SQLite requests and physical exact-scope work items.
 - Manual company requests, Scrape All, Run now, CLI, and scheduled runs coalesce identical active work.
@@ -19,7 +29,7 @@ Last reviewed: 2026-08-02.
 - Persistent per-scope snapshot ordering, scope ownership guards, one short compare-and-apply transaction, and append-only per-job close/reopen events.
 - Open/Closed/All listing filters. Open is the Jobs/API default; closed tracked applications stay in Pipeline and direct detail remains accessible.
 - Additive retained/open/closed company and location counts, workflow/source statistics, lifecycle scrape counters, badges, warnings, timestamps, and event history.
-- Automatic schema-v1/v2/v3 to v4 startup migration with a database lock, verified online backup/checksum, retained-table hashes, post-verification, diagnostic capture, and automatic restore on verification failure.
+- Automatic schema-v1/v2/v3/v4 to v5 startup migration with a database lock, verified online backup/checksum, retained-table hashes, post-verification, diagnostic capture, and automatic restore on verification failure.
 - Searchable multi-company/location facets with OR within a facet, AND across facets, focus-preserving HTMX swaps, canonical URLs, deterministic local assets, and real Uvicorn/Chromium concurrency coverage.
 - Name-only company onboarding with persistent `discovering`, `ready_to_scrape`, `unsupported`, `needs_input`, and `failed` states.
 - Bounded asynchronous discovery with immutable evidence, run progress/history, retries, cancellation, stale-result rejection, leader/run leases, and restart recovery.
@@ -35,15 +45,17 @@ Last reviewed: 2026-08-02.
 - Source closure reflects one authoritative public-board snapshot, not an employer guarantee. Original links may remain reachable or disappear.
 - There is no email/browser-push notification, LinkedIn ingestion, cross-source grouping, Workday/Ashby ingestion adapter, scoring, public hosting, or authentication.
 - Discovery and live board availability remain network-dependent; retained evidence and retries survive restarts.
+- Reviewed autofill currently supports only recognized public Greenhouse and Lever application DOM contracts in Chromium. Unknown variants and every other portal require manual application.
+- Sensitive profile values are plaintext in the private local SQLite database by explicit design. They are isolated from normal projections/logs; Jobify enforces single-user file modes for SQLite, sidecars, managed documents, and backup trees, while device access controls and private-data backups remain required.
+- The extension bridge and profile are local single-user features, not authentication or safe public-hosting boundaries.
 
 ## Recommended next batch
 
 1. Observe at least one due four-hour scheduled cycle and its request, reconciliation, inbox, and worker-health evidence while Telegram remains disabled.
-2. Implement planned Phase 5.5 **Unified Application Profile and Reviewed Autofill**: versioned local application facts, explicit extension pairing, fail-closed Greenhouse/Lever form previews, reviewed filling/document selection, and a user-controlled final Submit click.
-3. Keep autonomous submission, AI-generated screening answers, matching/scoring, resume-workspace redesign, and new ATS adapters outside that batch. Each future adapter must separately prove complete pagination before absence can close.
+2. Perform the controlled local Phase 5.5 rollout: migrate through one normal entrypoint, create the first profile/document backup, manually load and pair the reviewed-autofill extension, and run a user-observed canary while Telegram stays disabled.
+3. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, resume-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
 
-The exact proposed scope, acceptance gates, implementation batches, and choices still
-awaiting approval are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
+The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
 [MARKET_RESEARCH.md](MARKET_RESEARCH.md).
 
 ## Verification contract
@@ -56,4 +68,4 @@ awaiting approval are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence
 
 ## Last verification
 
-On 2026-08-02, `make check` passed and all 300 tests passed against isolated temporary databases and mocked transports. All 11 Mermaid diagrams validated. Two consecutive asset builds were byte-identical (`tailwind.css` SHA-256 `dfb8bbdc2534a4851ef338de79d12f4df022d76e6cbd2e02143c411b831d94de`; `htmx.min.js` SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). The intentional read-only Greenhouse/Lever scraper and discovery smoke checks also passed. Runtime counts are deliberately not frozen in documentation. The active database and private registry are never development fixtures.
+On 2026-08-06, `make check` passed and all 393 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, local HTML fixtures, and mocked transports. `npm run extension:check` passed all 39 TypeScript/security tests and built the extension; all 14 Mermaid diagrams validated. Two consecutive asset builds were byte-identical (`tailwind.css` SHA-256 `818e514c6a519f9c47d59b0eb5968b6fbae187347a7a00631946dadbca46d368`; `htmx.min.js` SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Two deterministic extension packages were byte-identical (ZIP SHA-256 `450f481883749355146013728777fe3202db1b1b7efa59e23f784792f1979ba2`). No live ATS application form was contacted or submitted, and no live smoke check was needed for this isolated Phase 5.5 implementation. Runtime counts are deliberately not frozen in documentation. The active database, running scheduler, private registry, browser installation, and Telegram configuration were not used or changed.
