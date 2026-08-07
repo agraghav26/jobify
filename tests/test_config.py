@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from core.config import Config
+from core.config import Config, get_settings
 
 
 @pytest.fixture
@@ -55,6 +55,15 @@ class TestConfigNoFiles:
         )
         assert config is not None
 
+    def test_test_runtime_write_paths_are_isolated(self, tmp_path):
+        settings = get_settings()
+        assert settings.db_path == str(tmp_path / "jobify.db")
+        assert settings.profile_path == tmp_path / "user_profile.yaml"
+        assert settings.registry_path == tmp_path / "company_registry.yaml"
+        assert settings.log_path == tmp_path / "jobify.log"
+        assert settings.backup_dir == tmp_path / "backups"
+        assert settings.application_documents_dir == tmp_path / "application-documents"
+
 
 class TestAIConfiguration:
     """Tests for is_ai_configured() and get_model()."""
@@ -94,8 +103,9 @@ class TestAIConfiguration:
         assert config.is_ai_configured() is False
         assert "Unsupported" in config.ai_configuration_error()
 
-    def test_custom_database_path(self, tmp_env, tmp_profile, tmp_path):
+    def test_custom_database_path(self, tmp_env, tmp_profile, monkeypatch):
         tmp_env.write_text("DB_PATH=data/custom.db\n")
+        monkeypatch.delenv("DB_PATH")
         config = Config(env_path=str(tmp_env), profile_path=str(tmp_profile))
         assert config.db_path == str(Path(__file__).resolve().parent.parent / "data/custom.db")
 

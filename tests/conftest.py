@@ -32,10 +32,19 @@ _AI_ENV_VARS = [
 
 
 @pytest.fixture(autouse=True)
-def _clean_env(monkeypatch):
-    """Remove Jobify-related env vars before each test to prevent leakage."""
+def _clean_env(monkeypatch, tmp_path):
+    """Remove Jobify env leakage and isolate fallback runtime write paths."""
     for var in _AI_ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+    for name, path in {
+        "DB_PATH": tmp_path / "jobify.db",
+        "PROFILE_PATH": tmp_path / "user_profile.yaml",
+        "REGISTRY_PATH": tmp_path / "company_registry.yaml",
+        "LOG_PATH": tmp_path / "jobify.log",
+        "BACKUP_DIR": tmp_path / "backups",
+        "APPLICATION_DOCUMENTS_DIR": tmp_path / "application-documents",
+    }.items():
+        monkeypatch.setenv(name, str(path))
     from core.config import reset_settings_cache
     reset_settings_cache()
     yield
@@ -48,7 +57,11 @@ def live_server(tmp_path):
     from core.db import add_company, add_job, get_connection, init_db
 
     db_path = tmp_path / "live.db"
-    init_db(db_path)
+    backup_dir = tmp_path / "runtime-backups"
+    registry_path = tmp_path / "missing-registry.yaml"
+    documents_dir = tmp_path / "application-documents"
+    log_path = tmp_path / "jobify.log"
+    init_db(db_path, backup_dir=tmp_path / "seed-backups")
     conn = get_connection(db_path)
     company_id = add_company(
         conn, name="Browser Test Co", ats_platform="greenhouse",
@@ -92,13 +105,18 @@ def live_server(tmp_path):
     env.update({
         "DB_PATH": str(db_path),
         "PROFILE_PATH": str(tmp_path / "missing-profile.yaml"),
-        "REGISTRY_PATH": str(tmp_path / "missing-registry.yaml"),
-        "LOG_PATH": str(tmp_path / "jobify.log"),
-        "APPLICATION_DOCUMENTS_DIR": str(tmp_path / "application-documents"),
+        "REGISTRY_PATH": str(registry_path),
+        "BACKUP_DIR": str(backup_dir),
+        "LOG_PATH": str(log_path),
+        "APPLICATION_DOCUMENTS_DIR": str(documents_dir),
         "AI_PROVIDER": "ollama",
         "AI_MODEL_QUALITY": "test-model",
         "OLLAMA_BASE_URL": "http://127.0.0.1:1",
         "DISCOVERY_WORKER_ENABLED": "false",
+        "AUTOMATION_WORKER_ENABLED": "false",
+        "TELEGRAM_NOTIFICATIONS_ENABLED": "false",
+        "TELEGRAM_BOT_TOKEN": "",
+        "TELEGRAM_CHAT_ID": "",
         "AUTOFILL_BRIDGE_ENABLED": "false",
         "AUTOFILL_DASHBOARD_ORIGIN": f"http://127.0.0.1:{port}",
     })
@@ -128,6 +146,10 @@ def live_server(tmp_path):
         yield {
             "url": base_url,
             "db_path": str(db_path),
+            "backup_dir": str(backup_dir),
+            "registry_path": str(registry_path),
+            "documents_dir": str(documents_dir),
+            "log_path": str(log_path),
             "company_id": company_id,
             "inactive_id": inactive_id,
             "second_company_id": second_company_id,
