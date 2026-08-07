@@ -28,6 +28,10 @@ EDITABLE_ATS_PLATFORMS = {
 }
 
 
+class ApplicationConfirmationRequired(ValueError):
+    """An approved profile makes the explicit submission workflow authoritative."""
+
+
 def connection_path(conn: sqlite3.Connection) -> str | None:
     row = conn.execute("PRAGMA database_list").fetchone()
     return row[2] if row and row[2] else None
@@ -95,6 +99,14 @@ def change_job_status(conn, job_id: int, status: str) -> dict:
     job = get_job(conn, job_id)
     if not job:
         raise ValueError("Job not found")
+    if status == "applied" and job["status"] != "applied":
+        confirmed = conn.execute(
+            "SELECT 1 FROM application_submissions WHERE job_id=?", (job_id,)
+        ).fetchone()
+        if confirmed is None:
+            raise ApplicationConfirmationRequired(
+                "Applied status requires explicit confirmation that you personally submitted the employer form in the Reviewed autofill panel"
+            )
     update_job_status(conn, job_id, status)
     return dict(get_job(conn, job_id))
 

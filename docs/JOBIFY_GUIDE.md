@@ -1,8 +1,8 @@
 # Jobify System Guide
 
-Status: Phase 5.4 durable scheduling and notifications
+Status: Phase 5.5 unified application profile and reviewed autofill
 Canonical for: product behavior, architecture, safety, operations, tests, and recovery
-Last updated: 2026-08-02
+Last updated: 2026-08-06
 
 ## 1. Product contract
 
@@ -16,10 +16,15 @@ The supported lifecycle is:
 4. A unique strictly verified Greenhouse/Lever Board ID becomes `ready_to_scrape`; credible Workday, Ashby, custom, or other evidence becomes `unsupported`; ambiguous/absent evidence becomes `needs_input`; exhausted infrastructure retries become `failed`.
 5. **Scrape jobs**, **Scrape All**, CLI, **Run now**, and due schedule ticks create durable logical requests and coalesced exact-scope work.
 6. Complete reconciliation updates the inbox for newly confirmed jobs. Optional Telegram sends only post-activation consolidated digests.
+7. The user creates and explicitly approves an immutable local application-profile revision and selected PDF/DOCX versions.
+8. An explicitly paired Chromium extension inventories an exact retained Greenhouse or Lever application page and asks Jobify for a deterministic preview.
+9. The user reviews each proposed action and attachment, separately reconfirms any sensitive declaration, and explicitly authorizes the selected fill actions.
+10. The extension rechecks the page fingerprint, fills only approved actions, and leaves unknown, ambiguous, prohibited, or unsupported fields visible for manual completion.
+11. The user reviews the employer form, personally clicks Submit, and explicitly confirms **Mark applied** only after observing acceptance.
 
-Per-company schedules, cron expressions, active windows, OS service installers, email/browser/WhatsApp notifications, Workday/Ashby/custom ingestion, LinkedIn ingestion, cross-source merging, matching/scoring, application submission, and public hosting remain out of scope.
+Per-company schedules, cron expressions, active windows, OS service installers, email/browser/WhatsApp notifications, Workday/Ashby/custom ingestion, LinkedIn ingestion, cross-source merging, matching/scoring, autonomous or background application submission, CAPTCHA/login automation, and public hosting remain out of scope.
 
-That sentence defines the implemented Phase 5.4 boundary, not a promise that every
+That sentence defines the implemented Phase 5.5 boundary, not a promise that every
 item is permanently rejected. Dated market observations and unapproved future
 proposals live separately in [MARKET_RESEARCH.md](MARKET_RESEARCH.md) and
 [ROADMAP.md](ROADMAP.md); neither changes this current product contract.
@@ -97,7 +102,7 @@ flowchart TD
 
 ## 4. Persistence model and migration
 
-SQLite schema v3 adds durable discovery runs, evidence, current state, append-only events, worker leases, registry outbox, and registry health. Schema v4 adds global schedule state/events, logical scrape requests, target links, physical work, execution events, inbox events, and credential-free delivery state. Compatibility columns `companies.ats_platform`, `ats_slug`, `career_page_url`, and `last_verified` remain projections of accepted configuration. Services update accepted state and compatibility columns in the same transaction.
+SQLite schema v3 adds durable discovery runs, evidence, current state, append-only events, worker leases, registry outbox, and registry health. Schema v4 adds global schedule state/events, logical scrape requests, target links, physical work, execution events, inbox events, and credential-free delivery state. Schema v5 adds immutable application-profile and document versions, per-job selections, extension pairing state, reviewed-autofill sessions/events, explicit workflow events, and confirmed submissions. Compatibility columns `companies.ats_platform`, `ats_slug`, `career_page_url`, and `last_verified` remain projections of accepted configuration. Services update accepted state and compatibility columns in the same transaction.
 
 ```mermaid
 erDiagram
@@ -117,13 +122,24 @@ erDiagram
     scrape_requests ||--o{ notification_digests : groups
     scrape_log ||--o| source_scope_sync : advances
     scrape_log ||--o{ job_source_state_events : causes
+    application_profile_state ||--o| application_profile_revisions : activates
+    application_profile_revisions ||--o{ application_profile_document_defaults : selects
+    application_documents ||--o{ application_document_versions : versions
+    jobs ||--o| job_application_selections : chooses
+    extension_pairings ||--o{ autofill_sessions : owns
+    jobs ||--o{ autofill_sessions : previews
+    autofill_sessions ||--o{ autofill_events : audits
+    jobs ||--o| application_submissions : confirms
+    application_submissions ||--|| job_workflow_events : records
 ```
 
 Migration 003 backfills exactly one state row per existing company without fabricating runs, evidence, events, or discovery timestamps. A Greenhouse/Lever row is ready only when the same company/platform/normalized Board ID matches a latest complete Phase 5.2 `reconciled` scope. Existing unsupported platforms receive legacy-detected unsupported state. All other rows need input. Historical `last_verified` alone is not proof.
 
 Migration 004 preserves every v3 history row, creates one disabled four-hour `Asia/Kolkata` schedule, leaves all legacy scrape work references null, preserves the compatibility `notifications` table byte-for-byte, and creates no v4 request/event/inbox/delivery history.
 
-Automatic migration holds a database-specific lock, re-reads `user_version`, verifies integrity/FKs, hashes every retained table across its pre-migration columns, creates and verifies one online backup plus SHA-256 sidecar, and applies all pending SQL in one `BEGIN IMMEDIATE` chain. Post-commit failure retains a version-labelled diagnostic snapshot, atomically restores a verified backup copy, verifies it, and aborts. Fresh databases apply 001–004 without backup. Unversioned legacy schemas remain refused.
+Migration 005 preserves every v4 row and schedule/delivery setting, creates exactly one inactive application-profile state, and creates no profile revision, document, job selection, pairing, autofill, workflow, or submission history. Existing jobs marked applied remain valid legacy workflow state; Jobify does not fabricate a Phase 5.5 confirmation for them. Profile revisions, document contents, autofill events, workflow events, and submissions are immutable or append-only by database constraint.
+
+Automatic migration holds a database-specific lock, re-reads `user_version`, verifies integrity/FKs, hashes every retained table across its pre-migration columns, creates and verifies one online backup plus SHA-256 sidecar, and applies all pending SQL in one `BEGIN IMMEDIATE` chain. Post-commit failure retains a version-labelled diagnostic snapshot, atomically restores a verified backup copy, verifies it, and aborts. Fresh databases apply 001–005 without backup. Unversioned legacy schemas remain refused.
 
 ## 5. Discovery engine and worker
 
@@ -249,7 +265,7 @@ stateDiagram-v2
     Waiting --> Disabled: pause / clear next due
 ```
 
-UTC and absolute elapsed-time arithmetic are authoritative. The IANA timezone controls display only. A forward jump advances over every elapsed boundary but materializes at most one catch-up. If a scheduled request is still active, the boundary count is recorded on it and no second scheduled request is created. Backward jumps cannot duplicate a boundary because scheduled boundaries are unique. Run now never changes the automatic cursor.
+UTC and absolute elapsed-time arithmetic are authoritative. The IANA timezone controls display only. A normal worker wake-up at or shortly after one due boundary remains labelled `scheduled`; `scheduled_catch_up` is used only when two or more interval boundaries are due. A forward jump advances over every elapsed boundary but materializes at most one catch-up. If a scheduled request is still active, the boundary count is recorded on it and no second scheduled request is created. Backward jumps cannot duplicate a boundary because scheduled boundaries are unique. Run now never changes the automatic cursor. This Phase 5.4.1 label correction applies only to future materialization and never rewrites existing request history.
 
 New inserts create hidden `pending_reconciliation` notification events only during durable v4 work. A complete authoritative snapshot promotes every seen pending event and creates one inbox row; it suppresses pending events proven absent. A partial snapshot never releases a notification. Updates, reopens, closures, discovery changes, operational failures, legacy jobs, and pre-v4 rows do not notify.
 
@@ -267,7 +283,85 @@ flowchart LR
 
 Telegram is outbound-only and requires `TELEGRAM_NOTIFICATIONS_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID`. Enabling stores the current event watermark, not credentials, and does not send old inbox rows. Digests are canonical-request grouped, deterministically ordered and bounded. Definitive failures retry; successful deliveries never retry; ambiguous provider outcomes require an explicit operator retry with a possible-duplicate confirmation.
 
-## 10. Interfaces
+## 10. Unified application profile and reviewed autofill
+
+### Profile and managed documents
+
+SQLite is the sole application-fact authority. `user_profile.yaml` remains the legacy AI-provider/preferences input and is never imported into autofill. A profile edit is first normalized and shown as a review; explicit approval appends an immutable `application_profile_revisions` row and atomically advances the singleton active pointer with an optimistic revision check. Old revisions remain addressable. Per-job selections pin one profile revision and optional resume/cover-letter versions; later profile or document changes do not silently alter an already reviewed selection.
+
+The v1 fact contract covers identity, contact/address, public HTTPS links, eligibility, availability, compensation preferences, ordered employment/education/certification entries, skills, and exact reusable screening answers. Saved answers match exact normalized question text and may be narrowed to one ATS and Board ID. Sensitive answers live in a separately serialized projection and cover demographic, disability, veteran, legal, criminal-history, salary-history, and explicitly labelled other-sensitive declarations. They are plaintext inside the user's private local SQLite file by explicit product choice, but are never inferred, default-selected, or included in normal API projections or logs.
+
+Resume and cover-letter files are immutable managed copies, not references to mutable user paths. Import accepts a content-verified PDF or DOCX up to 10 MiB, stages metadata, writes an opaque UUID filename under the mode-0700 private directory, fsyncs, then marks the version available. Individual files use mode 0600. The active SQLite file and present WAL sidecars are also tightened to 0600; configured backup trees and private-data bundles are 0700 with contained files at 0600, including retained older backup material. Stored size and SHA-256 are checked on every read. Archive hides a document from future selection without deleting its history. SQLite and the managed document directory form one recovery unit; `make private-data-backup` copies and verifies both with a manifest.
+
+```mermaid
+flowchart LR
+    Edit[Edit saved facts] --> Review[Review normalized facts]
+    Review --> Approve[Approve immutable revision]
+    Approve --> Active[Advance active revision]
+    Import[Import PDF or DOCX] --> Verify[Verify type size and hash]
+    Verify --> Version[Immutable managed version]
+    Active --> Select[Pin profile and documents per job]
+    Version --> Select
+    Select --> Preview[Reviewed autofill preview]
+```
+
+### Pairing and trust boundary
+
+The extension bridge is disabled unless `AUTOFILL_BRIDGE_ENABLED=true`. Its configured origin must be one exact `http://127.0.0.1:PORT` value. Dashboard middleware rejects other Host headers, cross-origin browser writes, cross-site Fetch Metadata, and mismatched double-submit CSRF tokens; responses use no-store, frame denial, a self-only CSP, no MIME sniffing, no referrer, and a restrictive Permissions Policy. Interactive API documentation is disabled unless explicitly enabled for development.
+
+The dashboard creates a random, single-use pairing code valid for five minutes and at most five failed attempts. Exchange binds a random bearer credential to one Chromium extension origin, installation UUID, extension version, and protocol v1. SQLite stores only hashes of pairing codes and bearer tokens. Subsequent bridge calls require all of exact extension origin, bearer token, installation ID, and protocol header. Pairing can be revoked in the dashboard; the extension's **Forget pairing** also deletes its trusted-context credential and removes optional localhost permission.
+
+The Chromium 116+ Manifest V3 package declares `activeTab`, `scripting`, `storage`, and `sidePanel`, plus optional `http://127.0.0.1/*` access requested only during pairing. It has no persistent ATS host permission, page-world listener, third-party code, analytics, proxy use, or cloud call. A side-panel command acts only on the active tab. The service worker rejects messages not originating from its own extension UI and revalidates the tab's exact supported target before each operation.
+
+```mermaid
+flowchart TD
+    Page[Greenhouse or Lever page] -->|salted inventory only| Content[Isolated content script]
+    Panel[Extension side panel] --> Worker[MV3 service worker]
+    Content --> Worker
+    Worker -->|paired origin + token + installation + protocol| Bridge[Opt-in localhost bridge]
+    Bridge --> Profile[SQLite profile metadata]
+    Bridge -->|approved upload only + short capability| Docs[Managed private document]
+    Worker -->|approved actions only| Content
+    Content -. no submit primitive .-> Review[User reviews and clicks Submit]
+```
+
+### Inventory, preview, fill, and undo
+
+Only canonical direct HTTPS targets are supported: official Greenhouse `/BOARD/jobs/JOB` and Lever `/BOARD/JOB[/apply]` URLs with no credentials, custom port, query, fragment, encoded path trick, or identity mismatch. The target must equal a retained `(source, source_scope, source_job_id)` occurrence. Each portal adapter identifies its known DOM contract, visible supported controls, repeatable employment/education groups, guarded `type=button` add-section controls, and a small allowlist of post-submit success markers. Unknown portal/DOM variants stop with manual fallback.
+
+The browser inventory contains semantic descriptors, required/editable/nonblank state, salted current-value digests, hashed option values, normalized visible option labels, group positions, and structural-control IDs plus normalized labels. It never sends raw current form values or raw option values. Python validates the strict bounded contract and independently reclassifies prohibited and sensitive labels. Mapping is deterministic: exact standard semantics use the active saved facts; repeatable fields use the same group kind and index; screening and sensitive answers require exact normalized question matching and optional ATS/scope matching; select values require one exact visible-label match. The preview shows that exact normalized label, and both it and the opaque option hash are bound into the approved action identity. Duplicate labels, radio values, free-form motivation, signatures, attestations, CAPTCHA, credentials, government IDs, banking/payment fields, unknown fields, conflicting options, and ambiguous compensation formats remain unresolved.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PreviewReady: inventory + exact target + saved selection
+    PreviewReady --> Approved: user selects actions
+    PreviewReady --> Expired: 30 minutes
+    Approved --> Filling: approved document read or fill starts
+    Approved --> Stale: profile document form or capability changed
+    Filling --> Filled: every approved action applied
+    Filling --> Stale: stale before mutation or full rollback
+    Filling --> Partial: runtime stop with undoable writes
+    Filling --> ManualFallback: no usable mutation or incomplete rollback
+    Filled --> Undone: user undo
+    Partial --> Undone: user undo
+    Filled --> Confirmed: user confirms post-submit
+    Partial --> Confirmed: user confirms post-submit
+    ManualFallback --> Confirmed: user confirms manual submission
+```
+
+The form fingerprint binds target, adapter, ordered descriptors, value/option digests, groups, and structural controls. The plan fingerprint additionally binds profile revision, selected document hashes, and ordered action IDs. Preview performs no mutation. Ready actions start selected; review and sensitive actions do not. Sensitive actions must be individually selected and the exact selected sensitive ID set must be reconfirmed at approval.
+
+Approval issues a random 60-second capability bound to the pairing, session, immutable selection, fingerprints, and approved action IDs. Document bytes are returned only when that document's upload action was selected. Immediately before filling, the content script re-inventories the exact tab, and immediately before each individual write it rechecks that control's salted value/options and shape. A stale later action or post-write verification failure rolls back earlier Jobify writes without overwriting a user/ATS edit; complete restoration reports stale with zero remaining mutation, while incomplete restoration reports a prominent manual fallback with the possibly changed action IDs. Structural add-section actions run in a separate pass, may click only a guarded connected non-submit button whose live normalized label still matches the preview, require exactly one new section, roll back unexpected empty additions, and force a fresh preview before any value fill.
+
+Approved values use native setters and normal `input`, `change`, and `blur` events without suppressing portal validation. File upload rebuilds one `File` only after filename, MIME type, size, acceptance, and SHA-256 checks. A page-memory undo journal retains prior values only inside the content-script object; undo is one-shot, refuses to remove a changed dynamic section, and reports only restored/failed counts to SQLite. Browser validation produces value-free event counts and stable reason codes. The local fill result and Undo control are shown even if its sanitized audit POST temporarily fails, so a dashboard restart cannot turn a successful mutation into an offered second fill. Durable status preserves `partial` or `manual_fallback`; `requires_repreview` remains a separate flag. If any operation fails, manual completion remains available.
+
+### Explicit application confirmation and privacy
+
+Neither server nor extension contains a final-submit action. A success marker may only offer a confirmation UI. The user must affirm that they personally submitted; then one transaction updates the existing workflow/application projection and appends immutable `application_submissions` and `job_workflow_events` rows. Extension confirmations require and link the exact reviewed profile/document/session provenance. A manual dashboard confirmation remains available without a configured profile and records truthful null provenance instead of fabricating a revision. The unique job constraint and idempotency-key hash make confirmation safe to retry.
+
+Normal persistence and logs contain no raw form body, page HTML, cookie, credential, bearer value, pairing code, document bytes, sensitive answer value, prior undo value, provider body, or token-bearing URL. Only allowlisted identifiers, hashes, counts, versions, statuses, reason codes, and timestamps cross the audit boundary. Jobify never chooses a job, invents a qualification, generates an employer answer, clicks Submit, applies in bulk/background, solves CAPTCHA, logs in, or bypasses portal behavior.
+
+## 11. Interfaces
 
 | Method/path | Contract |
 |---|---|
@@ -290,47 +384,64 @@ Telegram is outbound-only and requires `TELEGRAM_NOTIFICATIONS_ENABLED=true`, `T
 | `POST /api/notifications/{id}/read` | Idempotently mark one inbox row read |
 | `POST /api/notifications/read-all` | Mark all inbox rows read |
 | `POST /api/notifications/deliveries/{id}/retry` | Operator retry; unknown outcomes require duplicate confirmation |
+| `GET /api/application-profile[ /revisions/{id}]` | Active state and immutable revision history; sensitive values require an explicit local projection |
+| `POST /api/application-profile/revisions/validate` | Normalize a proposed profile without saving it |
+| `POST /api/application-profile/revisions` | Append and activate an explicitly approved revision with optimistic state fencing |
+| `POST /api/application-profile/revisions/{id}/activate` | Activate an existing immutable revision with optimistic fencing |
+| `GET/POST /api/application-documents` | List metadata or create a resume/cover-letter identity |
+| `POST /api/application-documents/{id}/versions` | Import a verified immutable PDF/DOCX version |
+| `POST /api/application-documents/{id}/archive` | Exclude a document from future selection without deletion |
+| `GET/PUT /api/jobs/{id}/application-selection` | Read or revision-fence the pinned profile/document choices for one job |
+| `GET /api/autofill/pairings` | Local pairing and bridge status; credentials omitted |
+| `POST /api/autofill/pairing-attempts` | Create one short-lived, single-use pairing code |
+| `POST /api/autofill/pairings/{id}/revoke` | Idempotently revoke an extension installation |
+| `/api/extension/v1/*` | Exact-origin, protocol/installation/bearer-bound preview, approval, approved-document, result, undo, and confirmation bridge |
 
 Deprecated classify endpoints enqueue discovery and return the new asynchronous contract. Legacy ATS update fields are hints. Invalid inputs use 422; unknown companies 404; unresolved/ineligible operations 409.
 
 The dashboard uses persistent badges, Board ID terminology, optional input only after unresolved discovery, scope proposal controls, registry warnings, and enabled scrape actions only for eligible companies. HTMX returns out-of-band row/summary/panel swaps. It never returns `HX-Refresh`. One-second polling exists only while a run is active; terminal partials omit the polling trigger.
 
-## 11. Operations, rollout, and recovery
+## 12. Operations, rollout, and recovery
 
 ```bash
 make check
 make test
 make assets
+make extension-check
+make extension-package
+make private-data-backup
 make docs-check
 make discovery-smoke-test ARGS='--company "Example" --platform greenhouse --board-id example'
 make smoke-test
 make scheduler ARGS="status"
 ```
 
-All development and automated verification must use temporary database, registry, backup, log, clock, and transport paths. Do not run a Phase 5.4 entrypoint against the active database during development.
+All development and automated verification must use temporary database, registry, managed-document, backup, log, clock, transport, and local HTML-fixture paths. Never use the running scheduler or active database as a fixture, install the development extension into the user's browser automatically, or contact a live ATS application page. Telegram remains independently disabled unless the operator explicitly enables it.
 
-Controlled rollout:
+Controlled Phase 5.5 rollout:
 
-1. Stop dashboard, discovery, scraper, synchronization, foreground workers, and unmanaged SQLite/YAML writers.
-2. Require no active discovery/scrape claims, no live leases, a drained registry outbox, healthy registry agreement, schema v3, and clean integrity/FKs.
-3. Record every v3 table count/hash plus the registry hash, and retain a checksum-verified registry copy.
-4. Start exactly one v4 entrypoint with the configured backup directory; let it create one verified v3 backup and checksum.
-5. Before enabling workers, verify schema 4, every retained v3 hash, legitimate discovery history, one disabled four-hour schedule, no v4 execution/notification history, null legacy scrape references, and unchanged registry content.
-6. Start the dashboard and confirm automation/discovery leases. Startup must not create a scrape request or perform an ATS request.
-7. Queue controlled Greenhouse and Lever manual canaries, then test Run now, cancellation, retry, and restart recovery while scheduling remains disabled.
-8. Set `Asia/Kolkata`, explicitly enable the four-hour schedule, and observe the first due boundary. Keep Telegram disabled until inbox evidence is stable.
+1. Leave scheduling and Telegram exactly as configured; stop Jobify processes only for the short migration boundary and require no active SQLite writers.
+2. Record schema v4 integrity/FKs and retained table hashes. Preserve the existing verified database/registry backups; migration 005 does not write managed documents or YAML.
+3. Start exactly one v5 entrypoint with the configured backup directory. Let automatic migration create one verified v4 database backup and checksum; do not use `rebuild-db`.
+4. Verify schema 5, every retained v4 hash, unchanged schedule/Telegram state, one inactive profile state, and zero v5 profile/document/pairing/autofill/submission history.
+5. Restart the normal dashboard and workers. Confirm startup creates no profile, pairing, scrape request, application confirmation, ATS request, or Telegram delivery.
+6. Create and approve the profile locally, import managed document copies, and immediately run `make private-data-backup` so SQLite and document bytes have one verified recovery set.
+7. Build/package the extension twice and compare SHA-256. Manually load `extension/dist` as an unpacked Chromium extension; Jobify never changes the browser installation itself.
+8. Set only `AUTOFILL_BRIDGE_ENABLED=true` and the exact loopback origin, restart the dashboard, create one pairing code, pair, then revoke/re-pair once to prove lifecycle controls. Keep Telegram disabled.
+9. Use non-live local fixtures first. Then, only with the user's deliberate action, preview a retained supported application page, verify unresolved and sensitive behavior, fill reviewed fields, inspect Undo, and manually complete/submit if desired. Do not use a live employer form as an automated acceptance test.
 
 Recovery:
 
 1. Stop every Jobify process.
-2. Preserve the v4 DB, registry, and logs as checksum-verified diagnostics.
-3. Verify retained v3 DB and pre-v4 registry checksums.
-4. Copy them to temporary restore paths and verify integrity, FKs, schema, counts/hashes, and YAML validity.
-5. Atomically replace active files, restore Phase 5.3-compatible code, verify again, and ensure no automation/Telegram process remains before restart.
-6. Retain every original backup and diagnostic permanently.
+2. Preserve the v5 database, managed documents, registry, and logs as checksum-verified diagnostics. Revoke or forget the extension pairing before using an older database.
+3. Prefer the verified Phase 5.5 private-data backup: verify its manifest, database checksum/integrity/FKs, and every document size/hash on a temporary path.
+4. Stop the extension bridge, atomically restore the database and managed-document directory as one unit, restore compatible code, and verify again before restart.
+5. If rolling back to v4, restore the retained pre-v5 database backup, disable/remove the extension, and retain v5 diagnostics. Never use `rebuild-db` as rollback.
 
-## 12. Verification contract
+## 13. Verification contract
 
-Tests cover fresh/v1/v2/v3 migration, one concurrent backup, full retained hashes including nonempty discovery history, pending-chain rollback, restore after post-check failure, constraints/indexes/append-only triggers, strict empty envelopes, ambiguity, unsupported/custom fixtures, SSRF/DNS/redirect/body limits, request/key/scope idempotency, schedule arithmetic, leases/retries/restart/cancellation, stale results, notification promotion/suppression, Telegram definitive/ambiguous outcomes, registry export/retry/conflict, 200/202/404/409/422 APIs, persistent HTMX without refresh, real-Uvicorn responsiveness, Chromium focus/mobile/console behavior, and all Phase 5.2/5.3 regressions.
+Tests cover fresh/v1/v2/v3/v4 migration, one concurrent backup, full retained hashes including nonempty discovery/automation history, pending-chain rollback, restore after post-check failure, constraints/indexes/append-only triggers, strict empty envelopes, ambiguity, unsupported/custom fixtures, SSRF/DNS/redirect/body limits, request/key/scope idempotency, schedule arithmetic, leases/retries/restart/cancellation, stale results, notification promotion/suppression, Telegram definitive/ambiguous outcomes, registry export/retry/conflict, 200/202/404/409/412/422/426 APIs, persistent HTMX without refresh, real-Uvicorn responsiveness, Chromium focus/mobile/console behavior, and all Phase 5.2/5.3/5.4 regressions.
+
+Phase 5.5 additionally tests profile normalization/immutability/optimistic revisions, sensitive projection isolation, managed PDF/DOCX import/recovery/hash checks, private-data backup, pairing expiry/revocation/origin/installation/protocol binding, exact application-target identity, deterministic mapping, structural passes, preview/plan fingerprints, stale zero-mutation behavior, capability/document scope, idempotent result/undo/confirmation, and hostile inputs. TypeScript tests cover both adapters and extension security contracts. Real Chromium runs only local sanitized Greenhouse/Lever fixtures with all unexpected network aborted and proves native events, file assignment, undo, stale-form zero mutation, and zero Submit/final-button activation.
 
 Live smoke checks are intentional, read-only, and separate from deterministic tests. Runtime counts are rollout observations, never documentation truth.

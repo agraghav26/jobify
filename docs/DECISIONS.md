@@ -135,3 +135,50 @@ real form and personally submits it. A detected success page may offer **Mark
 applied**, but Jobify changes workflow state only after explicit user confirmation.
 This boundary delivers repetitive-data convenience without silently making external
 representations on the user's behalf.
+
+## D020 — SQLite owns one immutable application-profile timeline
+
+Reviewed autofill uses one active revision from an append-only SQLite profile
+timeline. Saving is an explicit review-and-approve action and captures the exact
+facts plus selected immutable document versions. A job may pin a different profile
+or document selection. `user_profile.yaml` remains legacy AI/preferences context and
+is neither imported into nor treated as authority for browser filling.
+
+## D021 — Managed application documents are private immutable copies
+
+Resume and cover-letter versions are copied into a private Jobify directory as PDF
+or DOCX after bounded type, signature, size, filename, and integrity validation. The
+database stores metadata and hashes, not document bodies. Normal migration backup
+covers SQLite; the private-data backup command covers one verified SQLite snapshot
+and every available managed document together.
+
+## D022 — The browser bridge is opt-in, paired, and capability-limited
+
+The Manifest V3 extension has no persistent ATS host access. `activeTab` permits an
+explicit user-started inspection of the current supported form, while optional
+loopback access is requested during pairing. The bridge is disabled by default,
+accepts one exact Chromium extension origin plus a hashed bearer credential, and
+uses short-lived, one-use capabilities bound to a profile revision, document
+selection, form fingerprint, and approved action IDs. Revocation invalidates later
+access and fills.
+
+## D023 — Sensitive declarations are stored only by explicit opt-in and reconfirmed
+
+The private local SQLite profile may contain user-entered demographic, disability,
+veteran, criminal-history, salary-history, and other sensitive/legal declarations
+because this is a single-user local tool. They remain isolated from the normal profile projection,
+are never inferred or selected by default, and require explicit per-form approval.
+Their values, raw employer forms, credentials, cookies, and document bodies never
+enter normal logs or autofill audit rows. Passwords, CAPTCHA, signatures,
+attestations, government IDs, and banking data are never stored or filled.
+
+## D024 — Submission confirmation is explicit and idempotent
+
+A fill result never marks a job applied. After the user personally clicks the
+employer's Submit control and sees an acceptance result, the extension may offer a
+separate confirmation. That action atomically records one confirmed submission per
+job, one append-only workflow event, and the existing application projection. The
+record contains available profile/document/session identity and timestamps, never
+submitted form values or HTML. Extension confirmations require exact reviewed
+provenance; a dashboard confirmation for a fully manual application may retain null
+profile/document/session provenance rather than fabricate a profile revision.

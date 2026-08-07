@@ -14,6 +14,9 @@ before changing behavior.
 - Keep JSON APIs and HTMX HTML actions separate; browser containers must receive HTML partials.
 - Keep Jobify single-user, local-only, and bound to `127.0.0.1` until authentication is deliberately designed.
 - Scheduling and notifications exist only through the Phase 5.4 durable SQLite queue. Do not imply that LinkedIn, email, browser push, matching/scoring, or cross-source merging exists. Source lifecycle remains limited to verified exact-scope scrape reconciliation.
+- Reviewed autofill uses only an explicitly approved SQLite application-profile revision and immutable managed PDF/DOCX versions. `user_profile.yaml` remains AI/preferences context and is never an autofill authority.
+- Preserve the reviewed-autofill boundary: preview before mutation, exact Greenhouse/Lever adapters, unresolved ambiguity, explicit sensitive-answer reconfirmation, stale-form fencing, and a user-controlled final Submit click. Never add generic page scripts, autonomous application, CAPTCHA/login handling, invented answers, or silent workflow updates.
+- Keep the extension bridge disabled by default, exact-origin paired and revocable. Never persist or log raw employer forms, credentials, cookies, document bodies, fill values, pairing codes/tokens, or sensitive answer values in operational audit records.
 - Preserve private registries, databases, logs, profiles, and backups. Delete a backup only
   when the user explicitly authorizes the exact resolved artifact.
 - Run `make check` and `make test` for code changes. Every UI behavior change must also

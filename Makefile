@@ -2,7 +2,7 @@ VENV ?= venv
 PYTHON := $(VENV)/bin/python
 PIP := $(VENV)/bin/pip
 
-.PHONY: setup assets check test docs-check smoke-test discovery-smoke-test sync-companies classify-ats scrape scheduler tailor-resume dashboard dashboard-dev rebuild-db
+.PHONY: setup assets check test docs-check extension-check extension-build extension-package private-data-backup smoke-test discovery-smoke-test sync-companies classify-ats scrape scheduler tailor-resume dashboard dashboard-dev rebuild-db
 
 setup:
 	python3 -m venv $(VENV)
@@ -11,19 +11,32 @@ setup:
 	$(PYTHON) -m playwright install chromium
 	npm ci
 	$(MAKE) assets
+	$(MAKE) extension-build
 
 assets:
 	npm run assets
 
 check:
-	$(PYTHON) -m ruff check core dashboard features notifications scrapers tools tests
-	$(PYTHON) -m compileall -q core dashboard features notifications scrapers tools
+	$(PYTHON) -m ruff check autofill core dashboard features notifications scrapers tools tests
+	$(PYTHON) -m compileall -q autofill core dashboard features notifications scrapers tools
 
 test:
 	$(PYTHON) -m pytest -q
 
 docs-check:
 	$(PYTHON) -m tools.validate_mermaid
+
+extension-check:
+	npm run extension:check
+
+extension-build:
+	npm run extension:build
+
+extension-package: extension-build
+	$(PYTHON) tools/package_extension.py
+
+private-data-backup:
+	$(PYTHON) -m tools.backup_private_data $(ARGS)
 
 smoke-test:
 	$(PYTHON) -m scrapers.smoke_test

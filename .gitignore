@@ -10,6 +10,10 @@ companies.txt
 *.db-shm
 *.db-wal
 backups/
+private/
+extension/dist/
+extension/.test-dist/
+extension/artifacts/
 
 # Canonical private company registry
 company_registry.yaml

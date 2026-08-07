@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture based on a generic Lever dynamic-section contract. -->
+<html lang="en"><body>
+  <form id="application-form" class="application-form">
+    <section class="employment-entry" data-jobify-section="employment">
+      <label>Current employer <input name="employment[0][employer]"></label>
+      <label>Job title <input name="employment[0][title]"></label>
+      <label>Start date <input name="employment[0][start]" type="month"></label>
+      <label>End date <input name="employment[0][end]" type="month"></label>
+    </section>
+    <button id="add-work" type="button">Add another work experience</button>
+    <section class="education-entry" data-jobify-section="education">
+      <label>School <input name="education[0][school]"></label>
+      <label>Degree <input name="education[0][degree]"></label>
+      <label>Field of study <input name="education[0][field]"></label>
+      <label>Graduation date <input name="education[0][end]" type="month"></label>
+    </section>
+    <button id="add-school" type="button">Add another school</button>
+    <button id="btn-submit" data-qa="btn-submit" type="button">Submit application</button>
+  </form>
+</body></html>

@@ -61,6 +61,12 @@ class TestSchema:
             "notification_inbox", "notification_channel_state",
             "notification_digests", "notification_digest_items",
             "notification_delivery_attempts",
+            "application_profile_state", "application_profile_revisions",
+            "application_documents", "application_document_versions",
+            "application_profile_document_defaults", "job_application_selections",
+            "extension_pairing_attempts", "extension_pairings",
+            "autofill_sessions", "autofill_events", "job_workflow_events",
+            "application_submissions",
         ])
         assert expected == table_names
 

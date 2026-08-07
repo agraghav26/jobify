@@ -5,6 +5,8 @@
 #   cp user_profile.example.yaml user_profile.yaml
 #
 # The AI uses this for resume tailoring and job scoring personalization.
+# It is not the reviewed-autofill application profile. Phase 5.5 stores that
+# separately as explicitly approved, versioned SQLite data in the dashboard.
 # Non-AI features (scraping, tracking, dashboard) work without this file.
 # =============================================================================
 

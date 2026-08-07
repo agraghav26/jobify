@@ -113,6 +113,109 @@ button.htmx-request,
     padding: 1rem;
 }
 
+.profile-state {
+    display: inline-flex;
+    border-radius: 9999px;
+    padding: 0.25rem 0.625rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+}
+.profile-state-ready { background: #dcfce7; color: #166534; }
+.profile-state-missing { background: #fef3c7; color: #92400e; }
+.profile-fieldset {
+    border-top: 1px solid #e5e7eb;
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+}
+.profile-fieldset legend {
+    color: #374151;
+    font-size: 0.875rem;
+    font-weight: 600;
+    padding-right: 0.75rem;
+}
+.profile-grid {
+    display: grid;
+    gap: 0.875rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.profile-grid label,
+.profile-json-label {
+    color: #374151;
+    display: block;
+    font-size: 0.8125rem;
+}
+.profile-grid input,
+.profile-grid select,
+.profile-grid textarea,
+.profile-json-label textarea {
+    background: #fff;
+    border: 1px solid #d1d5db;
+    border-radius: 0.5rem;
+    display: block;
+    font-size: 0.875rem;
+    margin-top: 0.25rem;
+    padding: 0.5rem 0.75rem;
+    width: 100%;
+}
+.profile-grid input:focus,
+.profile-grid select:focus,
+.profile-grid textarea:focus,
+.profile-json-label textarea:focus {
+    border-color: #4f46e5;
+    box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.15);
+    outline: none;
+}
+.profile-json-label { margin-top: 0.875rem; }
+.profile-json-label textarea,
+.profile-json-preview {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.profile-json-preview {
+    background: #fff;
+    border: 1px solid #c7d2fe;
+    border-radius: 0.5rem;
+    max-height: 28rem;
+    padding: 0.75rem;
+}
+.profile-help { color: #6b7280; font-size: 0.75rem; margin-bottom: 0.75rem; }
+.profile-repeat-item {
+    background: #f9fafb;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    padding: 0.875rem;
+}
+.profile-add,
+.profile-remove {
+    border-radius: 0.375rem;
+    font-size: 0.75rem;
+    margin-top: 0.75rem;
+    padding: 0.375rem 0.625rem;
+}
+.profile-add { border: 1px solid #a5b4fc; color: #3730a3; }
+.profile-add:hover { background: #eef2ff; }
+.profile-remove { color: #b91c1c; }
+.profile-remove:hover { background: #fef2f2; }
+.profile-check {
+    align-items: center;
+    display: flex !important;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding-top: 1rem;
+}
+.profile-check input { margin: 0; width: auto; }
+.profile-sensitive {
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    border-radius: 0.5rem;
+    padding: 1rem;
+}
+@media (max-width: 640px) {
+    .profile-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Kanban scrollbar */
 .overflow-x-auto::-webkit-scrollbar {
     height: 6px;

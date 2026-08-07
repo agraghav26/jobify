@@ -20,7 +20,7 @@ from typing import Callable, Iterator, Sequence, TypeVar
 
 from core.config import get_settings
 from core.logger import get_logger
-from core.database_safety import migrate_with_verified_backup
+from core.database_safety import migrate_with_verified_backup, secure_sqlite_files
 
 
 logger = get_logger(__name__)
@@ -64,9 +64,9 @@ def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
     transaction boundaries explicit and ``check_same_thread=False`` permits a
     request dependency to be executed across FastAPI's worker-thread boundary.
     """
-    path = _resolved_db_path(db_path)
+    path = secure_sqlite_files(_resolved_db_path(db_path), create=True)
     conn = sqlite3.connect(
-        path,
+        str(path),
         timeout=5.0,
         isolation_level=None,
         check_same_thread=False,
@@ -76,6 +76,7 @@ def get_connection(db_path: str | Path | None = None) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    secure_sqlite_files(path)
     return conn
 
 

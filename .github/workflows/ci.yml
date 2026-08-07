@@ -31,15 +31,30 @@ jobs:
           npm run assets
           sha256sum --check /tmp/jobify-assets.sha256
           git diff --exit-code -- dashboard/static/css/tailwind.css dashboard/static/vendor/htmx-2.0.4.min.js
+      - name: Check and package reviewed-autofill extension
+        run: |
+          npm run extension:check
+          python tools/package_extension.py
+          sha256sum extension/artifacts/jobify-reviewed-autofill-0.5.5.zip > /tmp/jobify-extension.sha256
+          npm run extension:build
+          python tools/package_extension.py
+          sha256sum --check /tmp/jobify-extension.sha256
       - name: Install browser
         if: matrix.python-version == '3.13'
         run: playwright install --with-deps chromium
       - name: Static checks
         if: matrix.python-version == '3.13'
-        run: ruff check core dashboard features notifications scrapers tools tests
+        run: ruff check autofill core dashboard features notifications scrapers tools tests
       - name: Tests (Python 3.10)
         if: matrix.python-version == '3.10'
         run: pytest -q -m "not browser"
       - name: Tests including browser flows (Python 3.13)
         if: matrix.python-version == '3.13'
         run: pytest -q
+      - name: Upload extension package
+        if: matrix.python-version == '3.13'
+        uses: actions/upload-artifact@v4
+        with:
+          name: jobify-reviewed-autofill-0.5.5
+          path: extension/artifacts/jobify-reviewed-autofill-0.5.5.zip
+          if-no-files-found: error

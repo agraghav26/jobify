@@ -189,7 +189,11 @@ def materialize_due_request(
             )
             return serialize_request(conn, str(active["id"]))
 
-        catch_up = now > boundary
+        # Worker wake-ups are never perfectly aligned with the stored boundary.
+        # A request is a catch-up only when at least one *additional* interval
+        # was missed, not merely because materialization happened a few
+        # milliseconds after the due instant.
+        catch_up = due_count > 1
         result = enqueue_scrape_request(
             conn,
             trigger="scheduled_catch_up" if catch_up else "scheduled",

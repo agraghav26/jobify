@@ -47,6 +47,7 @@ from notifications.service import (
     notification_summary,
     retry_delivery,
 )
+from autofill.submissions import get_application_submission
 
 
 action_router = APIRouter(prefix="/actions", tags=["html-actions"])
@@ -108,7 +109,12 @@ def status_action(
     except ValueError as exc:
         return _feedback(request, str(exc), kind="error")
     return _templates().TemplateResponse(
-        request, "partials/status_controls.html", {"job": job}
+        request,
+        "partials/status_controls.html",
+        {
+            "job": job,
+            "application_submission": get_application_submission(conn, job_id),
+        },
     )
 
 

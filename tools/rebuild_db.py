@@ -83,6 +83,7 @@ def rebuild_database(
     expected_companies: int | None = None,
     resolution_source: str | None = None,
     confirm_automation_history_loss: bool = False,
+    confirm_application_history_loss: bool = False,
 ) -> RebuildReport:
     database = Path(db_path).resolve()
     registry_file = Path(registry_path).resolve()
@@ -152,6 +153,26 @@ def rebuild_database(
                         "Rebuild refused: scheduling, automation work, delivery, or "
                         "database-only history would be discarded; pass the explicit "
                         "automation-history-loss confirmation"
+                    )
+            has_v5 = safety_conn.execute(
+                """SELECT COUNT(*) FROM sqlite_master
+                   WHERE type='table' AND name='application_profile_revisions'"""
+            ).fetchone()[0]
+            if has_v5:
+                private_history = sum(int(safety_conn.execute(
+                    f'SELECT COUNT(*) FROM "{table}"'
+                ).fetchone()[0]) for table in (
+                    "application_profile_revisions", "application_documents",
+                    "application_document_versions", "job_application_selections",
+                    "extension_pairing_attempts", "extension_pairings",
+                    "autofill_sessions", "autofill_events", "job_workflow_events",
+                    "application_submissions",
+                ))
+                if private_history and confirm and not confirm_application_history_loss:
+                    raise RuntimeError(
+                        "Rebuild refused: application-profile, document, pairing, "
+                        "autofill, or confirmed-submission history would be discarded; "
+                        "pass the explicit application-history-loss confirmation"
                     )
         finally:
             safety_conn.close()
@@ -272,6 +293,13 @@ def main() -> int:
         "--confirm-automation-history-loss", action="store_true",
         help="Explicitly allow discarding v4 schedule, execution, and notification history",
     )
+    parser.add_argument(
+        "--confirm-application-history-loss", action="store_true",
+        help=(
+            "Explicitly allow discarding v5 application profiles, managed-document "
+            "metadata, pairings, autofill history, and submission confirmations"
+        ),
+    )
     args = parser.parse_args()
     report = rebuild_database(
         db_path=args.db_path,
@@ -282,6 +310,7 @@ def main() -> int:
         expected_companies=args.expected_companies,
         resolution_source=args.resolution_source,
         confirm_automation_history_loss=args.confirm_automation_history_loss,
+        confirm_application_history_loss=args.confirm_application_history_loss,
     )
     if report.dry_run:
         print(

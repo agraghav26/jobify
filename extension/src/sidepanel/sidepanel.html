@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Jobify Reviewed Autofill</title>
+    <link rel="stylesheet" href="sidepanel.css">
+  </head>
+  <body>
+    <header>
+      <p class="eyebrow">JOBIFY</p>
+      <h1>Reviewed Autofill</h1>
+      <p class="promise">Preview first. You always review the employer form and personally click Submit.</p>
+    </header>
+
+    <main>
+      <section id="status-card" class="card" aria-live="polite">
+        <h2>Connection</h2>
+        <p id="connection-status">Checking local Jobify…</p>
+        <button id="forget-button" type="button" hidden>Forget pairing on this browser</button>
+      </section>
+
+      <section id="pairing-card" class="card" hidden>
+        <h2>Pair this browser</h2>
+        <form id="pairing-form">
+          <label for="jobify-origin">Local Jobify address</label>
+          <input id="jobify-origin" name="origin" type="url" value="http://127.0.0.1:8000" required>
+          <label for="pairing-code">Single-use pairing code</label>
+          <input id="pairing-code" name="code" type="text" autocomplete="off" spellcheck="false" required>
+          <button type="submit">Pair locally</button>
+        </form>
+      </section>
+
+      <section id="target-card" class="card" hidden>
+        <h2>Application page</h2>
+        <p id="target-status">Open a supported Greenhouse or Lever application.</p>
+        <button id="preview-button" type="button">Build preview</button>
+      </section>
+
+      <section id="preview-card" class="card" hidden>
+        <h2>Review planned changes</h2>
+        <div id="job-summary"></div>
+        <div id="closed-warning" class="warning" hidden>
+          <p>This job is closed in Jobify. Check the employer page before continuing.</p>
+          <label class="confirm-row">
+            <input id="closed-source-confirmation" type="checkbox">
+            Continue with this closed source occurrence.
+          </label>
+        </div>
+        <form id="approval-form">
+          <fieldset>
+            <legend>Planned changes</legend>
+            <div id="action-list"></div>
+            <div id="structure-pass-note" class="warning" hidden>
+              Adding sections is a structural-only pass. Jobify will ask for a fresh preview before filling facts.
+            </div>
+          </fieldset>
+          <div id="unresolved-list"></div>
+          <button id="approve-button" type="submit">Approve selected changes</button>
+        </form>
+      </section>
+
+      <section id="fill-card" class="card" hidden>
+        <h2>Approved</h2>
+        <p id="fill-summary"></p>
+        <button id="fill-button" type="button">Fill approved changes</button>
+      </section>
+
+      <section id="result-card" class="card" hidden aria-live="polite">
+        <h2>Employer form</h2>
+        <p id="result-summary"></p>
+        <div id="rollback-warning" class="danger-warning" role="alert" hidden>
+          <strong>Some fields may still be changed.</strong>
+          <p>Jobify could not verify that automatic rollback restored these approved fields:</p>
+          <ul id="rollback-field-list"></ul>
+          <p>Review these fields directly on the employer form before continuing. Jobify did not submit it.</p>
+        </div>
+        <div id="audit-warning" class="danger-warning" role="alert" hidden>
+          <strong>The local fill audit was not recorded.</strong>
+          <p id="audit-warning-detail"></p>
+          <button id="retry-result-report-button" type="button">Retry audit recording</button>
+        </div>
+        <button id="undo-button" type="button" hidden>Undo this fill</button>
+        <button id="repreview-button" type="button" hidden>Build a fresh preview</button>
+        <div id="confirmation-panel" class="confirmation" hidden>
+          <p>Jobify did not submit this form.</p>
+          <button id="check-success-button" type="button">Check this page for a supported success signal</button>
+          <p id="success-signal-status"></p>
+          <label class="confirm-row">
+            <input id="submitted-confirmation" type="checkbox">
+            I personally clicked Submit and saw that the application was accepted.
+          </label>
+          <button id="mark-applied-button" type="button" disabled>Mark applied in Jobify</button>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Unknown and sensitive fields stay unresolved unless you explicitly approve them.</p>
+    </footer>
+    <script src="sidepanel.js" type="module"></script>
+  </body>
+</html>

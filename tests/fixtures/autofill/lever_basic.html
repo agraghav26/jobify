@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture based on the public Lever form structure observed 2026-08-06. No employer text, personal values, or executable portal code. -->
+<html lang="en"><body>
+  <form id="application-form" method="post" enctype="multipart/form-data">
+    <label for="resume-upload-input">Resume/CV *</label>
+    <input id="resume-upload-input" data-qa="input-resume" name="resume" type="file" accept=".pdf,.docx" required>
+    <label for="candidate-name">Full name *</label>
+    <input id="candidate-name" data-qa="name-input" name="name" autocomplete="name" required>
+    <label for="candidate-email">Email *</label>
+    <input id="candidate-email" data-qa="email-input" name="email" type="email" autocomplete="email" required>
+    <label for="candidate-phone">Phone</label>
+    <input id="candidate-phone" data-qa="phone-input" name="phone" type="tel" autocomplete="tel">
+    <label for="candidate-location">Current location</label>
+    <input id="candidate-location" data-qa="location-input" name="location">
+    <label for="candidate-org">Current company</label>
+    <input id="candidate-org" data-qa="org-input" name="org">
+    <label for="linkedin">LinkedIn</label>
+    <input id="linkedin" name="urls[LinkedIn Profile: ]" type="url">
+    <label for="cards_1">Saved factual screening question?</label>
+    <textarea id="cards_1" name="cards[question_1]"></textarea>
+    <label for="eeo-gender">Gender</label>
+    <select id="eeo-gender" name="eeo[gender]"><option value="">Select</option><option value="decline">Decline</option></select>
+    <label for="eeo-signature">Disability signature</label>
+    <input id="eeo-signature" name="eeo[disabilitySignature]">
+    <label for="criminal-history">Have you ever been convicted of an offence?</label>
+    <select id="criminal-history" name="cards[criminal_history]"><option value="">Select</option><option value="yes">Yes</option><option value="no">No</option></select>
+    <label for="salary-history">Previous salary</label>
+    <input id="salary-history" name="cards[previous_salary]">
+    <input name="h-captcha-response" type="hidden">
+    <button type="submit" hidden>Hidden submit</button>
+    <button id="btn-submit" data-qa="btn-submit" type="button">Submit application</button>
+  </form>
+</body></html>

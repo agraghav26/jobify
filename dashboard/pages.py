@@ -22,6 +22,14 @@ from dashboard.job_listing import build_job_listing_context
 from core.scheduling import automation_summary
 from core.scrape_queue import list_requests
 from notifications.service import list_notifications, notification_summary
+from autofill.documents import list_documents
+from autofill.pairing import list_pairings
+from autofill.profile import (
+    get_job_application_selection,
+    get_profile_state,
+    list_profile_revisions,
+)
+from autofill.submissions import get_application_submission
 
 
 page_router = APIRouter(tags=["pages"])
@@ -124,6 +132,30 @@ def job_detail(
         "back_url": back_url,
         "ai_configured": get_config().is_ai_configured("quality"),
         "ai_error": get_config().ai_configuration_error("quality"),
+        "profile_state": get_profile_state(conn),
+        "application_selection": get_job_application_selection(conn, job_id),
+        "application_submission": get_application_submission(conn, job_id),
+        "application_profile_revisions": list_profile_revisions(conn),
+        # Include archived containers so an already-pinned immutable version
+        # remains visible.  The template disables archived versions for new
+        # selections while preserving the current selection.
+        "application_documents": list_documents(conn, include_archived=True),
+    })
+
+
+@page_router.get("/application-profile")
+def application_profile_page(
+    request: Request, conn: sqlite3.Connection = Depends(get_db)
+):
+    settings = get_config()
+    state = get_profile_state(conn, include_sensitive=True)
+    return _templates().TemplateResponse(request, "application_profile.html", {
+        "profile_state": state,
+        "profile_revisions": list_profile_revisions(conn),
+        "documents": list_documents(conn, include_archived=True),
+        "pairings": list_pairings(conn),
+        "bridge_enabled": settings.autofill_bridge_enabled,
+        "document_max_mb": settings.application_document_max_bytes // (1024 * 1024),
     })
 
 

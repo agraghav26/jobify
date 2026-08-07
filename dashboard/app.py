@@ -18,8 +18,10 @@ from fastapi.templating import Jinja2Templates
 from core.config import get_settings
 from core.company_discovery_worker import CompanyDiscoveryWorker
 from core.scheduling_worker import SchedulingWorkerThread
-from core.db import init_db
+from core.db import get_connection, init_db
 from core.logger import configure_from_settings
+from dashboard.security import DashboardSecurityMiddleware
+from autofill.documents import recover_document_imports
 
 _DASHBOARD_DIR = Path(__file__).resolve().parent
 
@@ -37,6 +39,17 @@ async def lifespan(app: FastAPI):
     automation_worker = None
     if get_db not in app.dependency_overrides:
         init_db(settings.db_path, backup_dir=settings.backup_dir)
+        recovery_conn = get_connection(settings.db_path)
+        try:
+            if recovery_conn.execute(
+                """SELECT COUNT(*) FROM application_document_versions
+                   WHERE import_state='staging'"""
+            ).fetchone()[0]:
+                recover_document_imports(
+                    recovery_conn, storage_dir=settings.application_documents_dir
+                )
+        finally:
+            recovery_conn.close()
         worker = CompanyDiscoveryWorker(
             db_path=settings.db_path,
             registry_path=settings.registry_path,
@@ -60,7 +73,18 @@ async def lifespan(app: FastAPI):
             await worker.stop()
 
 
-app = FastAPI(title="Jobify", version="0.5.4", lifespan=lifespan)
+_settings_at_import = get_settings()
+app = FastAPI(
+    title="Jobify",
+    version="0.5.5",
+    lifespan=lifespan,
+    docs_url="/docs" if _settings_at_import.dashboard_developer_docs_enabled else None,
+    redoc_url="/redoc" if _settings_at_import.dashboard_developer_docs_enabled else None,
+    openapi_url=(
+        "/openapi.json" if _settings_at_import.dashboard_developer_docs_enabled else None
+    ),
+)
+app.add_middleware(DashboardSecurityMiddleware)
 
 # Static files
 app.mount("/static", StaticFiles(directory=str(_DASHBOARD_DIR / "static")), name="static")

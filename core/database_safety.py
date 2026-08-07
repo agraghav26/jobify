@@ -22,6 +22,54 @@ from core.migrations import latest_schema_version, migrate
 logger = get_logger(__name__)
 
 
+def secure_private_directory(path: str | Path) -> Path:
+    """Create a single-user backup tree and tighten retained backup material."""
+    directory = Path(path).expanduser().resolve()
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not directory.is_dir():
+        raise RuntimeError(f"Private runtime path is not a directory: {directory}")
+    directory.chmod(0o700)
+    # BACKUP_DIR is a dedicated private-data boundary. Harden retained migration,
+    # registry, and private-data bundles as well as newly-created files so an
+    # upgrade does not leave older user data readable under a permissive umask.
+    for root, child_directories, child_files in os.walk(directory, followlinks=False):
+        root_path = Path(root)
+        for name in child_directories:
+            child = root_path / name
+            if child.is_symlink():
+                raise RuntimeError(f"Private backup tree contains a symlink: {child}")
+            child.chmod(0o700)
+        for name in child_files:
+            child = root_path / name
+            if child.is_symlink() or not child.is_file():
+                raise RuntimeError(f"Private backup tree contains an unsafe file: {child}")
+            child.chmod(0o600)
+    return directory
+
+
+def secure_sqlite_files(
+    path: str | Path,
+    *,
+    create: bool = False,
+) -> Path:
+    """Enforce mode 0600 for a SQLite database and any present WAL sidecars."""
+    database = Path(path).expanduser().resolve()
+    if create and not database.exists():
+        descriptor = os.open(database, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        os.close(descriptor)
+    if database.exists():
+        if not database.is_file():
+            raise RuntimeError(f"SQLite path is not a regular file: {database}")
+        database.chmod(0o600)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(database) + suffix)
+        if sidecar.exists():
+            if not sidecar.is_file():
+                raise RuntimeError(f"SQLite sidecar is not a regular file: {sidecar}")
+            sidecar.chmod(0o600)
+    return database
+
+
 @dataclass(frozen=True)
 class DatabaseSnapshot:
     version: int
@@ -146,14 +194,20 @@ def create_sqlite_backup(
 ) -> tuple[Path, str]:
     """Create an online integrity-checked SQLite backup with a checksum sidecar."""
     source_path = Path(source).resolve()
-    directory = Path(backup_dir).resolve()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = secure_private_directory(backup_dir)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
     backup_path = directory / f"{name_prefix}-{timestamp}.db"
     suffix = 1
-    while backup_path.exists():
-        backup_path = directory / f"{name_prefix}-{timestamp}-{suffix}.db"
-        suffix += 1
+    while True:
+        try:
+            descriptor = os.open(
+                backup_path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600
+            )
+            os.close(descriptor)
+            break
+        except FileExistsError:
+            backup_path = directory / f"{name_prefix}-{timestamp}-{suffix}.db"
+            suffix += 1
 
     source_conn = sqlite3.connect(str(source_path), timeout=30)
     backup_conn = sqlite3.connect(str(backup_path), timeout=30)
@@ -162,11 +216,14 @@ def create_sqlite_backup(
     finally:
         backup_conn.close()
         source_conn.close()
+    secure_sqlite_files(backup_path)
     verify_sqlite(backup_path)
     digest = sha256_file(backup_path)
-    backup_path.with_suffix(".db.sha256").write_text(
+    sidecar = backup_path.with_suffix(".db.sha256")
+    sidecar.write_text(
         f"{digest}  {backup_path.name}\n", encoding="utf-8"
     )
+    sidecar.chmod(0o600)
     return backup_path, digest
 
 
@@ -292,16 +349,44 @@ def _verify_post_migration(
                 raise RuntimeError("Migration did not create disabled Telegram state")
         finally:
             conn.close()
+    if expected_version >= 5 and before.version < 5:
+        conn = sqlite3.connect(str(path))
+        try:
+            state = conn.execute(
+                """SELECT active_revision_id, revision
+                   FROM application_profile_state WHERE singleton_id=1"""
+            ).fetchall()
+            if len(state) != 1 or tuple(state[0]) != (None, 0):
+                raise RuntimeError(
+                    "Migration did not create one inactive application-profile state"
+                )
+            for table in (
+                "application_profile_revisions",
+                "application_documents",
+                "application_document_versions",
+                "application_profile_document_defaults",
+                "job_application_selections",
+                "extension_pairing_attempts",
+                "extension_pairings",
+                "autofill_sessions",
+                "autofill_events",
+                "job_workflow_events",
+                "application_submissions",
+            ):
+                if conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0]:
+                    raise RuntimeError(f"Migration fabricated {table} history")
+        finally:
+            conn.close()
 
 
 @contextmanager
 def migration_lock(db_path: str | Path, backup_dir: str | Path) -> Iterator[None]:
-    directory = Path(backup_dir).resolve()
-    directory.mkdir(parents=True, exist_ok=True)
+    directory = secure_private_directory(backup_dir)
     resolved = str(Path(db_path).resolve())
     key = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:20]
     lock_path = directory / f".migration-{key}.lock"
     with lock_path.open("a+b") as handle:
+        lock_path.chmod(0o600)
         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         try:
             yield
@@ -368,13 +453,21 @@ def migrate_with_verified_backup(
     path.parent.mkdir(parents=True, exist_ok=True)
     latest = latest_schema_version()
     with migration_lock(path, backup_dir):
+        # Reserve new databases with a private mode before SQLite writes any
+        # application data. Existing files are tightened before migration or
+        # backup so later profile/sensitive facts never inherit a permissive umask.
+        secure_sqlite_files(path, create=True)
         # Another initializer may have completed while this process waited.
         current = _database_version(path) if path.exists() else 0
         if current >= latest:
-            return migrate(path)
+            version = migrate(path)
+            secure_sqlite_files(path)
+            return version
         if current == 0:
             # migrate() retains its refusal for unversioned legacy user tables.
-            return migrate(path)
+            version = migrate(path)
+            secure_sqlite_files(path)
+            return version
 
         verify_sqlite(path)
         before = capture_snapshot(path)
@@ -410,4 +503,5 @@ def migrate_with_verified_backup(
             raise RuntimeError(
                 "Post-migration verification failed; the verified pre-migration database was restored"
             ) from verification_error
+        secure_sqlite_files(path)
         return version

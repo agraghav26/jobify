@@ -14,7 +14,13 @@ from core.db import get_job, get_job_stats, get_jobs_paginated
 from core.lifecycle import get_source_state_history
 from dashboard.deps import get_config, get_db
 from dashboard.job_listing import split_filter_terms
-from dashboard.services import change_job_status, tailor_for_job
+from dashboard.services import (
+    ApplicationConfirmationRequired,
+    change_job_status,
+    tailor_for_job,
+)
+from autofill.profile import get_job_application_selection
+from autofill.submissions import confirm_application
 
 
 router = APIRouter(prefix="/api/jobs", tags=["jobs"])
@@ -34,6 +40,11 @@ class TailorRequest(BaseModel):
         if not clean:
             raise ValueError("Resume path cannot be empty")
         return clean
+
+
+class ConfirmAppliedRequest(BaseModel):
+    confirmed: bool
+    idempotency_key: str = Field(min_length=8, max_length=200)
 
 
 @router.get("")
@@ -101,6 +112,8 @@ def update_status(
 ):
     try:
         job = change_job_status(conn, job_id, body.status)
+    except ApplicationConfirmationRequired as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return {"id": job_id, "status": job["status"], "applied_date": job["applied_date"]}
@@ -128,3 +141,35 @@ def tailor_resume_for_job(
         "model_used": result.model_used,
         "tier": result.tier,
     }
+
+
+@router.post("/{job_id}/confirm-applied")
+def confirm_job_applied(
+    body: ConfirmAppliedRequest,
+    job_id: int = Path(gt=0),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    try:
+        selection = get_job_application_selection(conn, job_id)
+        profile_revision_id = selection.get("profile_revision_id")
+        return confirm_application(
+            conn,
+            job_id=job_id,
+            confirmed=body.confirmed,
+            idempotency_key=body.idempotency_key,
+            profile_revision_id=profile_revision_id,
+            resume_document_version_id=selection.get("resume_document_version_id"),
+            cover_letter_document_version_id=selection.get(
+                "cover_letter_document_version_id"
+            ),
+            applied_via="dashboard_manual",
+        )
+    except ValueError as exc:
+        name = type(exc).__name__.lower()
+        if "notfound" in name or str(exc) == "Job not found":
+            status = 404
+        elif "conflict" in name:
+            status = 409
+        else:
+            status = 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc

@@ -280,7 +280,7 @@ def test_client(tmp_path):
             conn.close()
 
     app.dependency_overrides[get_db] = _override_db
-    client = TestClient(app)
+    client = TestClient(app, base_url="http://127.0.0.1:8000")
     client.jobify_db_file = db_file
     yield client
     app.dependency_overrides.clear()
@@ -341,6 +341,42 @@ class TestAPIJobs:
         assert resp.status_code == 404
 
     def test_update_status(self, test_client):
+        resp = test_client.patch("/api/jobs/1/status", json={"status": "interview"})
+        assert resp.status_code == 200
+        assert resp.json()["status"] == "interview"
+
+    def test_direct_applied_requires_explicit_confirmation(self, test_client):
+        resp = test_client.patch("/api/jobs/1/status", json={"status": "applied"})
+        assert resp.status_code == 409
+        assert "personally submitted" in resp.json()["detail"]
+
+    def test_manual_confirmation_without_profile_marks_applied(self, test_client):
+        detail = test_client.get("/jobs/1")
+        assert detail.status_code == 200
+        assert "No application-profile or document version" in detail.text
+        assert "Confirm application submitted" in detail.text
+
+        response = test_client.post(
+            "/api/jobs/1/confirm-applied",
+            json={"confirmed": True, "idempotency_key": "manual-confirm-no-profile"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["profile_revision_id"] is None
+        conn = get_connection(test_client.jobify_db_file)
+        submission = conn.execute(
+            "SELECT * FROM application_submissions WHERE job_id=1"
+        ).fetchone()
+        assert submission["applied_via"] == "dashboard_manual"
+        assert submission["profile_revision_id"] is None
+        assert submission["autofill_session_id"] is None
+        assert conn.execute("SELECT status FROM jobs WHERE id=1").fetchone()[0] == "applied"
+        conn.close()
+
+    def test_existing_applied_record_remains_idempotent(self, test_client):
+        conn = get_connection(test_client.jobify_db_file)
+        update_job_status(conn, 1, "applied")
+        conn.close()
         resp = test_client.patch("/api/jobs/1/status", json={"status": "applied"})
         assert resp.status_code == 200
         assert resp.json()["status"] == "applied"

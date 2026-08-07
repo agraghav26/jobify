@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Application Profile — Jobify{% endblock %}
+
+{% block content %}
+<div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Application Profile</h1>
+        <p class="text-sm text-gray-500 mt-1">Approved facts and documents used by reviewed autofill.</p>
+    </div>
+    <div class="text-sm">
+        {% if profile_state.active_revision %}
+        <span class="profile-state profile-state-ready">Revision {{ profile_state.active_revision.revision_number }} active</span>
+        {% else %}
+        <span class="profile-state profile-state-missing">Not configured</span>
+        {% endif %}
+    </div>
+</div>
+
+<div id="profile-feedback" class="mb-4" role="status" aria-live="polite"></div>
+
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+    <section class="xl:col-span-2 space-y-6">
+        {% include "partials/application_profile_form.html" %}
+        {% include "partials/application_profile_review.html" %}
+        {% include "partials/application_documents.html" %}
+    </section>
+    <aside class="space-y-6">
+        {% include "partials/extension_pairings.html" %}
+        {% include "partials/application_profile_history.html" %}
+    </aside>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/application_profile.js" defer></script>
+{% endblock %}

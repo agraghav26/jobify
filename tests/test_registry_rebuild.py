@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import uuid
 
 import pytest
 
@@ -110,3 +111,42 @@ companies:
     assert conn.execute("SELECT COUNT(*) FROM companies").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
     conn.close()
+
+
+def test_rebuild_requires_explicit_application_history_loss_confirmation(tmp_path):
+    db_path = tmp_path / "jobify.db"
+    registry_path = tmp_path / "registry.yaml"
+    backup_dir = tmp_path / "backups"
+    init_db(db_path, backup_dir=backup_dir)
+    conn = get_connection(db_path)
+    add_company(conn, name="Private Profile Co", is_watchlist=True)
+    export_registry(conn, registry_path)
+    revision_id = str(uuid.uuid4())
+    empty_hash = hashlib.sha256(b"{}").hexdigest()
+    now = "2026-08-06T00:00:00+00:00"
+    conn.execute(
+        """INSERT INTO application_profile_revisions(
+               id, revision_number, contract_version, facts_json,
+               sensitive_facts_json, facts_hash, sensitive_facts_hash,
+               created_at, approved_at
+           ) VALUES (?, 1, 1, '{}', '{}', ?, ?, ?, ?)""",
+        (revision_id, empty_hash, empty_hash, now, now),
+    )
+    conn.execute(
+        """UPDATE application_profile_state
+           SET active_revision_id=?, revision=1, updated_at=? WHERE singleton_id=1""",
+        (revision_id, now),
+    )
+    conn.close()
+
+    with pytest.raises(RuntimeError, match="application-profile"):
+        rebuild_database(
+            db_path=db_path, registry_path=registry_path, backup_dir=backup_dir,
+            confirm=True, dry_run=False,
+        )
+
+    report = rebuild_database(
+        db_path=db_path, registry_path=registry_path, backup_dir=backup_dir,
+        confirm=True, dry_run=False, confirm_application_history_loss=True,
+    )
+    assert report.new_schema_version == latest_schema_version()
