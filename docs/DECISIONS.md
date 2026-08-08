@@ -182,3 +182,22 @@ record contains available profile/document/session identity and timestamps, neve
 submitted form values or HTML. Extension confirmations require exact reviewed
 provenance; a dashboard confirmation for a fully manual application may retain null
 profile/document/session provenance rather than fabricate a profile revision.
+
+## D025 — Résumé extraction proposes facts but never becomes profile authority
+
+Managed résumé versions may be parsed locally into transient, unapproved profile
+suggestions. Importing a document does not parse it automatically. The user explicitly
+requests suggestions, selects individual non-overwriting additions, then completes the
+normal whole-profile review and approval before any value becomes autofill authority.
+Existing non-empty editor values always win.
+
+The first extractor supports DOCX and text-based PDF content. Both parsers run in a
+separate local process with CPU, memory-growth, wall-time, input, output, expanded
+container/stream, page, unit, and character bounds. One process-wide extraction slot
+prevents aggregate memory amplification, and PDF text extraction cannot invoke an
+external image decoder. Encrypted, scanned, malformed, oversized, and ambiguous
+content fails closed; OCR and cloud AI are not silent fallbacks. It never infers a
+phone country code, work authorization, sponsorship, compensation, screening
+answers, or sensitive/legal declarations. Raw extracted text and evidence snippets
+are not stored or logged; transient provenance contains only the immutable document
+hash, parser version, bounded locator, and evidence hash.

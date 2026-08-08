@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import io
+from pathlib import Path
 import sqlite3
+import struct
 import zipfile
 
 import pytest
 
-from autofill.contracts import AutofillConflictError, AutofillValidationError
+from autofill.contracts import (
+    AutofillConflictError,
+    AutofillNotFoundError,
+    AutofillValidationError,
+)
 from autofill.documents import (
     archive_document,
     create_document,
@@ -108,4 +114,60 @@ def test_document_validation_archiving_and_immutability_fail_closed(tmp_path):
         create_profile_revision(
             conn, facts={}, expected_state_revision=0,
             document_defaults={"resume": version["id"]}, now=NOW,
+        )
+
+
+def test_docx_entry_count_is_rejected_before_zip_directory_materialization(monkeypatch):
+    import autofill.documents as documents
+
+    central_entry = bytearray(46)
+    central_entry[:4] = b"PK\x01\x02"
+    central_directory = bytes(central_entry) * 2_001
+    fake_eocd = struct.pack(
+        "<4s4H2LH",
+        b"PK\x05\x06",
+        0,
+        0,
+        1,
+        1,
+        len(central_directory),
+        0,
+        0,
+    )
+    hostile_container = central_directory + fake_eocd
+
+    def unexpected_zip_open(*_args, **_kwargs):
+        raise AssertionError("ZipFile must not enumerate an oversized directory")
+
+    monkeypatch.setattr(documents.zipfile, "ZipFile", unexpected_zip_open)
+    with pytest.raises(AutofillValidationError, match="too many entries"):
+        documents._detect_document("resume.docx", hostile_container, None)
+
+
+def test_nested_document_relationship_is_checked_before_managed_bytes_are_read(
+    tmp_path, monkeypatch
+):
+    conn = _connection(tmp_path)
+    storage = tmp_path / "private-documents"
+    first = create_document(conn, kind="resume", label="First", now=NOW)
+    second = create_document(conn, kind="resume", label="Second", now=NOW)
+    version = import_document_version(
+        conn,
+        storage_dir=storage,
+        document_id=first["id"],
+        filename="resume.pdf",
+        content=PDF,
+        now=NOW,
+    )
+
+    def unexpected_read(_path):
+        raise AssertionError("A mismatched document must not read managed bytes")
+
+    monkeypatch.setattr(Path, "read_bytes", unexpected_read)
+    with pytest.raises(AutofillNotFoundError, match="version not found"):
+        read_document_version(
+            conn,
+            storage_dir=storage,
+            version_id=version["id"],
+            expected_document_id=second["id"],
         )

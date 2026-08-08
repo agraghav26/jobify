@@ -6,6 +6,7 @@ import hashlib
 import io
 import os
 import sqlite3
+import struct
 import tempfile
 import uuid
 import zipfile
@@ -27,6 +28,13 @@ MAX_DOCUMENT_BYTES = 10 * 1024 * 1024
 PDF_MEDIA_TYPE = "application/pdf"
 DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _KIND_MEDIA = {"resume", "cover_letter"}
+_MAX_DOCX_ENTRIES = 2_000
+_MAX_DOCX_EXPANDED_BYTES = 50 * 1024 * 1024
+_ZIP_EOCD_SIGNATURE = b"PK\x05\x06"
+_ZIP_EOCD_SIZE = 22
+_ZIP_MAX_COMMENT_BYTES = 65_535
+_ZIP_CENTRAL_SIGNATURE = b"PK\x01\x02"
+_ZIP_CENTRAL_FIXED_SIZE = 46
 
 
 def _storage_root(storage_dir: str | Path) -> Path:
@@ -54,6 +62,72 @@ def _safe_filename(filename: str) -> str:
     return cleaned
 
 
+def _preflight_docx_directory(content: bytes) -> None:
+    """Bound a DOCX central directory before ``zipfile`` creates ZipInfo rows."""
+    search_start = max(0, len(content) - _ZIP_EOCD_SIZE - _ZIP_MAX_COMMENT_BYTES)
+    search_end = len(content)
+    while True:
+        offset = content.rfind(_ZIP_EOCD_SIGNATURE, search_start, search_end)
+        if offset < 0:
+            raise AutofillValidationError("DOCX container is invalid")
+        search_end = offset
+        if offset + _ZIP_EOCD_SIZE > len(content):
+            continue
+        (
+            _signature,
+            disk_number,
+            central_disk,
+            entries_on_disk,
+            total_entries,
+            central_size,
+            central_offset,
+            comment_size,
+        ) = struct.unpack_from("<4s4H2LH", content, offset)
+        if offset + _ZIP_EOCD_SIZE + comment_size != len(content):
+            continue
+        if (
+            disk_number != 0
+            or central_disk != 0
+            or entries_on_disk != total_entries
+            or total_entries in {0, 0xFFFF}
+            or central_size == 0xFFFFFFFF
+            or central_offset == 0xFFFFFFFF
+            or central_offset + central_size != offset
+        ):
+            raise AutofillValidationError("DOCX container is invalid")
+        if total_entries > _MAX_DOCX_ENTRIES:
+            raise AutofillValidationError("DOCX container has too many entries")
+        position = central_offset
+        central_end = central_offset + central_size
+        observed_entries = 0
+        while position < central_end:
+            if (
+                position + _ZIP_CENTRAL_FIXED_SIZE > central_end
+                or content[position:position + 4] != _ZIP_CENTRAL_SIGNATURE
+            ):
+                raise AutofillValidationError("DOCX container is invalid")
+            filename_size, extra_size, entry_comment_size = struct.unpack_from(
+                "<3H",
+                content,
+                position + 28,
+            )
+            record_size = (
+                _ZIP_CENTRAL_FIXED_SIZE
+                + filename_size
+                + extra_size
+                + entry_comment_size
+            )
+            if record_size < _ZIP_CENTRAL_FIXED_SIZE or position + record_size > central_end:
+                raise AutofillValidationError("DOCX container is invalid")
+            observed_entries += 1
+            if observed_entries > _MAX_DOCX_ENTRIES:
+                raise AutofillValidationError("DOCX container has too many entries")
+            position += record_size
+        if position != central_end or observed_entries != total_entries:
+            raise AutofillValidationError("DOCX container is invalid")
+        return
+
+
 def _detect_document(filename: str, content: bytes, declared_mime: str | None) -> tuple[str, str]:
     if not isinstance(content, bytes) or not 1 <= len(content) <= MAX_DOCUMENT_BYTES:
         raise AutofillValidationError("Document must contain 1 byte to 10 MiB")
@@ -64,12 +138,16 @@ def _detect_document(filename: str, content: bytes, declared_mime: str | None) -
             raise AutofillValidationError("PDF signature is invalid")
     elif suffix == ".docx":
         media_type = DOCX_MEDIA_TYPE
+        _preflight_docx_directory(content)
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
-                names = set(archive.namelist())
+                entries = archive.infolist()
+                if len(entries) > _MAX_DOCX_ENTRIES:
+                    raise AutofillValidationError("DOCX container has too many entries")
+                names = {info.filename for info in entries}
                 if "[Content_Types].xml" not in names or "word/document.xml" not in names:
                     raise AutofillValidationError("DOCX container is invalid")
-                if len(names) > 2000 or sum(info.file_size for info in archive.infolist()) > 50 * 1024 * 1024:
+                if sum(max(0, info.file_size) for info in entries) > _MAX_DOCX_EXPANDED_BYTES:
                     raise AutofillValidationError("DOCX expanded content is too large")
         except (zipfile.BadZipFile, RuntimeError) as exc:
             raise AutofillValidationError("DOCX container is invalid") from exc
@@ -288,8 +366,21 @@ def read_document_version(
     *,
     storage_dir: str | Path,
     version_id: str,
+    expected_document_id: str | None = None,
 ) -> tuple[dict[str, Any], bytes]:
     metadata = get_document_version(conn, version_id)
+    if expected_document_id is not None:
+        normalized_document_id = validate_uuid(
+            expected_document_id,
+            field="Document ID",
+        )
+        if metadata["document_id"] != normalized_document_id:
+            # Check the nested-resource relationship before resolving or
+            # reading any managed bytes from the other document.
+            raise AutofillNotFoundError(
+                "Document version not found",
+                reason_code="document_version_not_found",
+            )
     if metadata["import_state"] != "available":
         raise AutofillConflictError("Document version is not available")
     root = _storage_root(storage_dir)

@@ -293,6 +293,34 @@ The v1 fact contract covers identity, contact/address, public HTTPS links, eligi
 
 Resume and cover-letter files are immutable managed copies, not references to mutable user paths. Import accepts a content-verified PDF or DOCX up to 10 MiB, stages metadata, writes an opaque UUID filename under the mode-0700 private directory, fsyncs, then marks the version available. Individual files use mode 0600. The active SQLite file and present WAL sidecars are also tightened to 0600; configured backup trees and private-data bundles are 0700 with contained files at 0600, including retained older backup material. Stored size and SHA-256 are checked on every read. Archive hides a document from future selection without deleting its history. SQLite and the managed document directory form one recovery unit; `make private-data-backup` copies and verifies both with a manifest.
 
+DOCX admission reads and bounds the raw ZIP end-of-central-directory metadata before
+Python materializes any entry list. ZIP64/multi-disk containers, more than 2,000
+entries, and more than 50 MiB expanded content fail closed.
+
+Document imports refresh only the managed-document panel, so an unsaved profile or
+pending approval preview is not discarded. The editor shows a dirty-state warning,
+duplicates the whole-profile **Review & save profile** action, and disables an
+employment end month when **Current role** is selected. Employment, education, and
+certification inputs ask for `YYYY-MM`; the server continues accepting retained
+`YYYY-MM-DD` values for backward compatibility.
+
+An explicit **Suggest profile fields** action can parse one immutable résumé version
+locally. DOCX and text-based PDF parsing runs outside the dashboard process with hard
+CPU, memory-growth, wall-time, input/output, page, expanded-container/stream, unit,
+and character bounds. Only one extraction process runs at a time; a second request
+fails fast for an explicit retry instead of multiplying memory use. The child
+receives document bytes but not the parent process's credentials or environment, and
+PDF extraction cannot invoke external decoders. Scanned/image-only, encrypted,
+malformed, and oversized documents stop with a visible unsupported or failed result;
+the first version has no OCR or cloud-AI fallback. Suggestions contain only bounded
+values and hashed provenance—not raw résumé text or evidence snippets—and remain
+transient. Jobify never overwrites a non-empty form field, and the user must select
+each suggestion before the ordinary normalized profile preview and explicit approval.
+Contact suggestions come only from the bounded résumé header or an explicit Contact
+section; reference contacts are ignored. Eligibility, sponsorship, compensation,
+screening answers, sensitive/legal answers, and missing phone country codes are never
+inferred from a résumé.
+
 ```mermaid
 flowchart LR
     Edit[Edit saved facts] --> Review[Review normalized facts]
@@ -390,6 +418,7 @@ Normal persistence and logs contain no raw form body, page HTML, cookie, credent
 | `POST /api/application-profile/revisions/{id}/activate` | Activate an existing immutable revision with optimistic fencing |
 | `GET/POST /api/application-documents` | List metadata or create a resume/cover-letter identity |
 | `POST /api/application-documents/{id}/versions` | Import a verified immutable PDF/DOCX version |
+| `POST /api/application-documents/{id}/versions/{version_id}/profile-suggestions` | Produce transient, local, unapproved suggestions from one immutable résumé version |
 | `POST /api/application-documents/{id}/archive` | Exclude a document from future selection without deletion |
 | `GET/PUT /api/jobs/{id}/application-selection` | Read or revision-fence the pinned profile/document choices for one job |
 | `GET /api/autofill/pairings` | Local pairing and bridge status; credentials omitted |
