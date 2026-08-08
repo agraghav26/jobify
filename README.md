@@ -4,12 +4,23 @@ Jobify is a local, single-user job-search inbox for Greenhouse and Lever career 
 
 Phase 5.5 adds a private, immutable application-profile timeline and reviewed browser autofill. A locally paired Chromium Manifest V3 extension can preview deterministic mappings for retained Greenhouse and Lever application pages, then fill only actions the user approves. Unknown or ambiguous fields stay unresolved, sensitive declarations require per-form confirmation, and the extension has no submit operation. The user reviews the employer form, personally clicks Submit, and then explicitly confirms **Mark applied** in Jobify.
 
-The Application Profile editor also offers explicit, local résumé suggestions from
-DOCX and text-based PDF versions. Both parsers run in a resource-constrained local
-subprocess; extracted text is transient and never sent to a cloud service.
-Suggestions never overwrite typed fields or become approved automatically; scanned
-PDFs, ambiguous history, eligibility, sponsorship, sensitive answers, and missing
-phone country codes remain unresolved for manual review.
+The Application Profile editor locally extracts safe draft facts from imported DOCX
+and text-based PDF résumés. Both parsers run in a resource-constrained local
+subprocess; extracted text is transient and never sent to a cloud service. Import
+adds only unambiguous, non-conflicting values to the unsaved browser draft, highlights
+their résumé provenance with a visible **From résumé** marker, and provides targeted undo for the latest import/refill while
+preserving anything edited afterward. Cover-letter imports never trigger extraction.
+Existing values always win and nothing becomes approved automatically. The bounded extractor recognizes cautious
+header identity/contact/profile links, skills, and clearly structured employment,
+education, and certification records. Scanned PDFs, ambiguous or unsupported history
+layouts, postal addresses, eligibility, availability, compensation, screening,
+sensitive/legal answers, and missing phone country codes remain unresolved for manual
+review.
+
+The editor uses one clear save boundary: **Review changes** opens a friendly summary
+and optional full-data view, then **Approve & save profile** is the single explicit
+confirmation that creates the local immutable revision. There is no additional
+approval checkbox, and neither action contacts an employer form.
 
 Phase 5.4 provides the durable scraping foundation. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule defaults to four hours and is controlled independently from scraping already in progress. Optional Telegram digests remain disabled unless the enable flag, token, and chat ID are all present.
 
@@ -70,7 +81,7 @@ make dashboard-dev    # localhost server with reload
 
 ## Reviewed autofill setup
 
-Application facts and managed PDF/DOCX copies are private local data. First create and approve a profile from **Application Profile** in the dashboard and import the document versions you want to use. Back up SQLite and the managed document directory together with `make private-data-backup`.
+Application facts and managed PDF/DOCX copies are private local data. From **Application Profile**, import a résumé first, review/remove/undo its unsaved draft additions, then review and approve the complete profile. Import any other document versions you want to use and back up SQLite and the managed document directory together with `make private-data-backup`.
 
 The browser bridge is deliberately off by default. To opt in, set these exact local values in `.env`, restart the dashboard, and keep Telegram disabled unless separately desired:
 

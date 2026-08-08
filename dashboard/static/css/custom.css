@@ -187,6 +187,31 @@ button.htmx-request,
     color: #6b7280;
     cursor: not-allowed;
 }
+.resume-derived-draft {
+    background: #eff6ff !important;
+    border-color: #60a5fa !important;
+    box-shadow: 0 0 0 2px rgba(96, 165, 250, 0.18);
+}
+.profile-repeat-item.resume-derived-draft {
+    border-color: #60a5fa;
+}
+.resume-source-badge {
+    background: #dbeafe;
+    border: 1px solid #93c5fd;
+    border-radius: 9999px;
+    color: #1e3a8a;
+    display: inline-flex;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+    margin: 0 0.35rem 0.35rem;
+    padding: 0.2rem 0.4rem;
+    vertical-align: middle;
+}
+#application-profile-workspace.profile-saving {
+    cursor: wait;
+    opacity: 0.72;
+}
 .profile-json-label { margin-top: 0.875rem; }
 .profile-json-label textarea,
 .profile-json-preview {

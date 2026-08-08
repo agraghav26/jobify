@@ -160,6 +160,404 @@ def test_docx_yields_only_reviewable_deterministic_profile_candidates():
     ])
 
 
+def test_common_multiline_docx_layout_yields_cautious_profile_suggestions():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "Ada Byron Lovelace",
+            "Senior Software Engineer",
+            (
+                "ada@example.test | +91 98765 43210 | "
+                "linkedin.com/in/ada-lovelace | www.github.com/ada-lovelace"
+            ),
+            "WORK EXPERIENCE",
+            "Example Labs",
+            "Senior Software Engineer, January 2022 – Present",
+            "• Built a system that is deliberately not a profile description.",
+            "EDUCATION",
+            "Example Institute (Example University), Pune, India",
+            "Bachelor of Technology Computer Science August 2017 – May 2021",
+            "CERTIFICATIONS",
+            "Cloud Practitioner",
+            "Example Cloud, May 2024",
+            "Eligibility: authorised; sponsorship not required",
+            "Expected compensation: 100000",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert result["status"] == "ready"
+    assert result["extractor_version"] == 2
+    values = _by_path(result)
+    assert values["identity.first_name"] == ["Ada"]
+    assert values["identity.middle_name"] == ["Byron"]
+    assert values["identity.last_name"] == ["Lovelace"]
+    assert values["links.linkedin"] == ["https://linkedin.com/in/ada-lovelace"]
+    assert values["links.github"] == ["https://www.github.com/ada-lovelace"]
+    assert values["employment"] == [{
+        "employer": "Example Labs",
+        "title": "Senior Software Engineer",
+        "start_date": "2022-01",
+        "current": True,
+    }]
+    assert values["education"] == [{
+        "institution": "Example Institute (Example University)",
+        "degree": "Bachelor of Technology",
+        "field_of_study": "Computer Science",
+        "location": "Pune, India",
+        "start_date": "2017-08",
+        "end_date": "2021-05",
+    }]
+    assert values["certifications"] == [{
+        "name": "Cloud Practitioner",
+        "issuer": "Example Cloud",
+        "issued_date": "2024-05",
+    }]
+    assert "deliberately not a profile description" not in repr(result)
+    assert "authorised" not in repr(result)
+    assert "100000" not in repr(result)
+    assert all(item["review_state"] == "unapproved" for item in result["suggestions"])
+    assert all(
+        item["confidence"] == "medium"
+        for item in result["suggestions"]
+        if item["field_path"] in {
+            "identity.first_name", "identity.middle_name", "identity.last_name",
+            "employment", "education", "certifications",
+        }
+    )
+
+
+def test_common_multiline_text_pdf_layout_is_supported_without_ocr_or_inference():
+    result = extract_resume_suggestions(
+        _pdf_bytes([
+            "Grace Hopper",
+            "Software Engineer",
+            "grace@example.test | github.com/grace-hopper",
+            "EXPERIENCE",
+            "Example Navy Lab",
+            "Software Engineer, Arlington, VA, January 1944 - December 1946",
+            "EDUCATION",
+            "Example University, New York, USA",
+            "Master of Science Mathematics September 1930 - June 1934",
+        ]),
+        PDF_MEDIA_TYPE,
+    )
+
+    values = _by_path(result)
+    assert values["identity.first_name"] == ["Grace"]
+    assert values["identity.last_name"] == ["Hopper"]
+    assert values["links.github"] == ["https://github.com/grace-hopper"]
+    assert values["employment"][0]["end_date"] == "1946-12"
+    assert values["employment"][0]["current"] is False
+    assert values["employment"][0]["location"] == "Arlington, VA"
+    assert values["education"][0]["field_of_study"] == "Mathematics"
+    assert values["education"][0]["location"] == "New York, USA"
+
+
+def test_multiline_layout_accepts_period_after_abbreviated_months():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "WORK EXPERIENCE",
+            "Example Labs",
+            "Senior Engineer, Nov. 2022 – Present.",
+            "Other Engines Pvt. Ltd.",
+            "Engineer, Dec. 2020 – Jan. 2022",
+            "EDUCATION",
+            "Example Institute, Pune, India",
+            "Bachelor of Technology Computer Science Aug. 2016 – May. 2020",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    values = _by_path(result)
+    assert values["employment"] == [
+        {
+            "employer": "Example Labs",
+            "title": "Senior Engineer",
+            "start_date": "2022-11",
+            "current": True,
+        },
+        {
+            "employer": "Other Engines Pvt. Ltd.",
+            "title": "Engineer",
+            "start_date": "2020-12",
+            "end_date": "2022-01",
+            "current": False,
+        },
+    ]
+    assert values["education"][0]["start_date"] == "2016-08"
+    assert values["education"][0]["end_date"] == "2020-05"
+
+
+def test_explicit_name_label_is_supported_but_conflicting_names_are_skipped():
+    explicit = extract_resume_suggestions(
+        _docx_bytes(["Full Name: Grace Brewster Murray Hopper"]),
+        DOCX_MEDIA_TYPE,
+    )
+    conflict = extract_resume_suggestions(
+        _docx_bytes([
+            "Name: Ada Lovelace",
+            "Full Name: Grace Hopper",
+            "Email: applicant@example.test",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    explicit_values = _by_path(explicit)
+    assert explicit_values["identity.first_name"] == ["Grace"]
+    assert explicit_values["identity.middle_name"] == ["Brewster Murray"]
+    assert explicit_values["identity.last_name"] == ["Hopper"]
+    assert all(
+        item["confidence"] == "high" for item in explicit["suggestions"]
+    )
+    assert not any(
+        item["field_path"].startswith("identity.")
+        for item in conflict["suggestions"]
+    )
+    assert "identity_name_requires_manual_review" in conflict["warnings"]
+
+
+def test_header_titles_and_uncorroborated_name_like_lines_do_not_become_identity():
+    title = extract_resume_suggestions(
+        _docx_bytes(["Senior Software Engineer", "Email: person@example.test"]),
+        DOCX_MEDIA_TYPE,
+    )
+    uncorroborated = extract_resume_suggestions(
+        _docx_bytes(["Ada Lovelace", "SUMMARY", "Experienced mathematician"]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert not any(
+        item["field_path"].startswith("identity.") for item in title["suggestions"]
+    )
+    assert not any(
+        item["field_path"].startswith("identity.")
+        for item in uncorroborated["suggestions"]
+    )
+    assert "identity_name_requires_manual_review" in uncorroborated["warnings"]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Acme Technologies",
+        "Chief Executive Officer",
+        "Machine Learning",
+        "John Doe Jr.",
+    ],
+)
+def test_adversarial_company_title_and_suffix_headers_are_not_identity(header):
+    result = extract_resume_suggestions(
+        _docx_bytes([header, "Email: john.doe@example.test"]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert not any(
+        item["field_path"].startswith("identity.") for item in result["suggestions"]
+    )
+
+
+def test_header_name_requires_name_corrobation_but_explicit_label_does_not():
+    heuristic = extract_resume_suggestions(
+        _docx_bytes(["Ada Lovelace", "Email: careers@example.test"]),
+        DOCX_MEDIA_TYPE,
+    )
+    explicit = extract_resume_suggestions(
+        _docx_bytes(["Acme Technologies", "Name: Ada Lovelace"]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert not any(
+        item["field_path"].startswith("identity.")
+        for item in heuristic["suggestions"]
+    )
+    assert _by_path(explicit)["identity.first_name"] == ["Ada"]
+
+
+def test_ambiguous_multiline_records_and_non_profile_urls_warn_and_stay_manual():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "Example Labs",
+            "VP, Engineering, January 2022 – Present",
+            "Another Lab",
+            "Led migrations January 2020 – December 2021",
+            "EDUCATION",
+            "Example University",
+            "Computer Science January 2017 – May 2021",
+            "CERTIFICATIONS",
+            "Cloud Practitioner",
+            "Example Cloud without an issue month",
+            "CONTACT",
+            "github.com/example/repository",
+            "www.github.com/pricing",
+            "linkedin.com/company/example",
+            "https://evil.linkedin.com/in/not-an-applicant",
+            "http://github.com/not-normalized-from-http",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    values = _by_path(result)
+    assert values["employment"] == [{
+        "employer": "Example Labs",
+        "title": "VP, Engineering",
+        "start_date": "2022-01",
+        "current": True,
+    }]
+    assert "location" not in values["employment"][0]
+    assert "education" not in values
+    assert "certifications" not in values
+    assert "links.github" not in values
+    assert "links.linkedin" not in values
+    assert {
+        "employment_entries_require_manual_review",
+        "education_entries_require_manual_review",
+        "certifications_entries_require_manual_review",
+    }.issubset(set(result["warnings"]))
+
+
+def test_title_first_and_unknown_uppercase_layouts_are_not_silently_swapped():
+    title_first = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "Senior Software Engineer",
+            "Example Labs, January 2022 – Present",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+    uppercase_boundary = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "CAREER HIGHLIGHTS",
+            "Senior Software Engineer, January 2022 – Present",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    for result in (title_first, uppercase_boundary):
+        assert "employment" not in _by_path(result)
+
+
+def test_ambiguous_comma_qualifier_is_not_inferred_as_location():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "Example Labs",
+            "Senior Engineer, Platform, January 2022 – Present",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    employment = _by_path(result)["employment"][0]
+    assert employment["title"] == "Senior Engineer, Platform"
+    assert "location" not in employment
+
+
+def test_profile_link_punctuation_is_clean_and_nested_query_links_are_rejected():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "CONTACT",
+            "LinkedIn: linkedin.com/in/ada-lovelace.",
+            "GitHub: www.github.com/ada-lovelace).",
+            "Website: https://example.test/?next=(https://linkedin.com/in/nested-user)",
+            "Portfolio: https://example.test/?next=(www.github.com/nested-user)",
+            "Website: https://example.test/?redirect=( https://github.com/spaced-nested)",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    values = _by_path(result)
+    assert values["links.linkedin"] == ["https://linkedin.com/in/ada-lovelace"]
+    assert values["links.github"] == ["https://www.github.com/ada-lovelace"]
+    assert "nested-user" not in repr([
+        item for item in result["suggestions"]
+        if item["field_path"] in {"links.linkedin", "links.github"}
+    ])
+
+
+def test_unlabeled_work_status_and_visa_values_are_not_skills():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "SKILLS",
+            (
+                "Python, FastAPI, US Citizen, Green Card, Permanent Resident, "
+                "Open Work Permit, H-1B Visa Holder, L1 Visa, B1/B2, F-1, EAD, OPT, "
+                "CPT, Right to Work, Work Authorized"
+            ),
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert _by_path(result)["skills"] == ["Python", "FastAPI"]
+
+
+def test_single_month_certification_accepts_one_terminal_period():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "CERTIFICATIONS",
+            "Cloud Practitioner",
+            "Example Cloud, May 2024.",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert _by_path(result)["certifications"] == [{
+        "name": "Cloud Practitioner",
+        "issuer": "Example Cloud",
+        "issued_date": "2024-05",
+    }]
+
+
+def test_three_line_year_only_and_graduation_only_layouts_remain_manual():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "Example Labs",
+            "Senior Engineer",
+            "January 2022 – Present",
+            "EDUCATION",
+            "Example University",
+            "Bachelor of Science Computer Science",
+            "Graduated May 2021",
+            "CERTIFICATIONS",
+            "Cloud Practitioner",
+            "Example Cloud, 2024",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    values = _by_path(result)
+    assert "employment" not in values
+    assert "education" not in values
+    assert "certifications" not in values
+    assert {
+        "employment_entries_require_manual_review",
+        "education_entries_require_manual_review",
+        "certifications_entries_require_manual_review",
+    }.issubset(set(result["warnings"]))
+
+
+def test_embedded_eligibility_values_are_never_parsed_as_repeatable_facts():
+    result = extract_resume_suggestions(
+        _docx_bytes([
+            "EXPERIENCE",
+            "Example Labs | Engineer | Sponsorship: not required | 2022-01 | Present",
+            "EDUCATION",
+            "Example University | B.Tech | Citizenship: Indian | 2018-08 | 2022-05",
+            "CERTIFICATIONS",
+            "Legal declaration | Example Authority | May 2024",
+        ]),
+        DOCX_MEDIA_TYPE,
+    )
+
+    assert not any(
+        item["field_path"] in {"employment", "education", "certifications"}
+        for item in result["suggestions"]
+    )
+    assert "not required" not in repr(result)
+    assert "Indian" not in repr(result)
+
+
 def test_local_phone_is_not_given_an_inferred_country_code():
     result = extract_resume_suggestions(
         _docx_bytes(["Phone: 98765 43210"]), DOCX_MEDIA_TYPE

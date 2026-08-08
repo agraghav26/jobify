@@ -197,10 +197,11 @@ def test_profile_sensitive_projection_and_second_revision(autofill_client):
     assert "Compensation preferences" in page.text
     assert "Writing | https://ada.example.test/writing" in page.text
     assert 'value="annual"' in page.text
-    assert page.text.count("Review &amp; save profile") == 2
+    assert page.text.count("Review changes") == 2
     assert "Start year and month" in page.text
     assert "existing YYYY-MM-DD values remain supported" in page.text
-    assert "Save approved profile revision" in page.text
+    assert "Approve &amp; save profile" in page.text
+    assert "profile-review-approved" not in page.text
     assert "stored as plaintext in your private local SQLite database" in page.text
     assert '"includeIndicatorStyles":false' in page.text
 

@@ -2,7 +2,7 @@
 
 Status: Phase 5.5 unified application profile and reviewed autofill
 Canonical for: product behavior, architecture, safety, operations, tests, and recovery
-Last updated: 2026-08-06
+Last updated: 2026-08-08
 
 ## 1. Product contract
 
@@ -16,7 +16,7 @@ The supported lifecycle is:
 4. A unique strictly verified Greenhouse/Lever Board ID becomes `ready_to_scrape`; credible Workday, Ashby, custom, or other evidence becomes `unsupported`; ambiguous/absent evidence becomes `needs_input`; exhausted infrastructure retries become `failed`.
 5. **Scrape jobs**, **Scrape All**, CLI, **Run now**, and due schedule ticks create durable logical requests and coalesced exact-scope work.
 6. Complete reconciliation updates the inbox for newly confirmed jobs. Optional Telegram sends only post-activation consolidated digests.
-7. The user creates and explicitly approves an immutable local application-profile revision and selected PDF/DOCX versions.
+7. The user imports a résumé, reviews/removes its unapproved draft additions, and explicitly approves one immutable local application-profile revision with selected PDF/DOCX versions.
 8. An explicitly paired Chromium extension inventories an exact retained Greenhouse or Lever application page and asks Jobify for a deterministic preview.
 9. The user reviews each proposed action and attachment, separately reconfirms any sensitive declaration, and explicitly authorizes the selected fill actions.
 10. The extension rechecks the page fingerprint, fills only approved actions, and leaves unknown, ambiguous, prohibited, or unsupported fields visible for manual completion.
@@ -297,37 +297,60 @@ DOCX admission reads and bounds the raw ZIP end-of-central-directory metadata be
 Python materializes any entry list. ZIP64/multi-disk containers, more than 2,000
 entries, and more than 50 MiB expanded content fail closed.
 
-Document imports refresh only the managed-document panel, so an unsaved profile or
-pending approval preview is not discarded. The editor shows a dirty-state warning,
-duplicates the whole-profile **Review & save profile** action, and disables an
-employment end month when **Current role** is selected. Employment, education, and
-certification inputs ask for `YYYY-MM`; the server continues accepting retained
-`YYYY-MM-DD` values for backward compatibility.
+Application documents and résumé import appear before the long profile form. A
+document mutation refreshes the managed-document list and default-document choices
+without replacing the profile form, so existing unsaved values are not discarded. A résumé import additionally runs bounded local extraction
+and adds only unambiguous, non-conflicting values to the browser draft. Those values
+carry a visible **From résumé** marker plus an accessible source description; color is
+only a secondary cue. Targeted undo applies only to the latest successful résumé
+import/refill and preserves any value edited afterward; a failed or no-op later read
+does not discard the earlier fill's markers or undo boundary. Editing a value turns it
+into an ordinary user draft value. If additions change a prepared approval
+preview, that now-stale preview is invalidated. Cover-letter imports never run résumé
+extraction. The editor shows a dirty-state warning, duplicates the whole-profile
+**Review changes** action, and disables an employment end month when **Current role**
+is selected. The validated review uses friendly field labels with an optional exact
+data disclosure; **Approve & save profile** is the one final confirmation, without a
+second checkbox. While that final write is running, the complete profile workspace is
+temporarily locked and the external status announces progress; a failed write unlocks
+the same validated review for retry. Employment, education, and certification inputs ask for
+`YYYY-MM`; the server continues accepting retained `YYYY-MM-DD` values for backward
+compatibility.
 
-An explicit **Suggest profile fields** action can parse one immutable résumé version
-locally. DOCX and text-based PDF parsing runs outside the dashboard process with hard
+Each new résumé version is parsed automatically, and **Fill empty profile fields**
+can request the same operation again for an existing immutable version. DOCX and
+text-based PDF parsing runs outside the dashboard process with hard
 CPU, memory-growth, wall-time, input/output, page, expanded-container/stream, unit,
 and character bounds. Only one extraction process runs at a time; a second request
 fails fast for an explicit retry instead of multiplying memory use. The child
 receives document bytes but not the parent process's credentials or environment, and
 PDF extraction cannot invoke external decoders. Scanned/image-only, encrypted,
 malformed, and oversized documents stop with a visible unsupported or failed result;
-the first version has no OCR or cloud-AI fallback. Suggestions contain only bounded
+there is no OCR or cloud-AI fallback. Extractor contract v2 recognizes cautious header
+identity/contact/profile links, explicit skills, pipe-delimited records, and bounded
+common employer-first or institution-first multiline history. Ambiguous title-first,
+three-line, year-only, graduation-only, and other unsupported layouts stay manual.
+Suggestions contain only bounded
 values and hashed provenance—not raw résumé text or evidence snippets—and remain
-transient. Jobify never overwrites a non-empty form field, and the user must select
-each suggestion before the ordinary normalized profile preview and explicit approval.
+transient. Jobify never overwrites a non-empty scalar field, chooses among conflicting
+scalar candidates, or exceeds the profile's collection limits. Unique structured and
+list values may be added to the unsaved draft, but still require the ordinary
+normalized profile preview and explicit approval.
 Contact suggestions come only from the bounded résumé header or an explicit Contact
-section; reference contacts are ignored. Eligibility, sponsorship, compensation,
-screening answers, sensitive/legal answers, and missing phone country codes are never
-inferred from a résumé.
+section; reference contacts are ignored. Postal-address components, eligibility,
+sponsorship, availability, compensation, screening answers, sensitive/legal answers,
+and missing phone country codes are never inferred from a résumé.
 
 ```mermaid
 flowchart LR
-    Edit[Edit saved facts] --> Review[Review normalized facts]
+    Import[Import résumé PDF or DOCX] --> Verify[Verify type size and hash]
+    Verify --> Version[Immutable managed version]
+    Version --> Extract[Bounded local extraction]
+    Extract --> Draft[Highlighted unsaved draft additions]
+    Draft --> Edit[Edit saved facts: review remove or undo additions]
+    Edit --> Review[Review normalized facts]
     Review --> Approve[Approve immutable revision]
     Approve --> Active[Advance active revision]
-    Import[Import PDF or DOCX] --> Verify[Verify type size and hash]
-    Verify --> Version[Immutable managed version]
     Active --> Select[Pin profile and documents per job]
     Version --> Select
     Select --> Preview[Reviewed autofill preview]
@@ -454,7 +477,7 @@ Controlled Phase 5.5 rollout:
 3. Start exactly one v5 entrypoint with the configured backup directory. Let automatic migration create one verified v4 database backup and checksum; do not use `rebuild-db`.
 4. Verify schema 5, every retained v4 hash, unchanged schedule/Telegram state, one inactive profile state, and zero v5 profile/document/pairing/autofill/submission history.
 5. Restart the normal dashboard and workers. Confirm startup creates no profile, pairing, scrape request, application confirmation, ATS request, or Telegram delivery.
-6. Create and approve the profile locally, import managed document copies, and immediately run `make private-data-backup` so SQLite and document bytes have one verified recovery set.
+6. Import the résumé locally, review/remove/undo its unapproved draft additions, approve the complete profile, import any other managed document copies, and immediately run `make private-data-backup` so SQLite and document bytes have one verified recovery set.
 7. Build/package the extension twice and compare SHA-256. Manually load `extension/dist` as an unpacked Chromium extension; Jobify never changes the browser installation itself.
 8. Set only `AUTOFILL_BRIDGE_ENABLED=true` and the exact loopback origin, restart the dashboard, create one pairing code, pair, then revoke/re-pair once to prove lifecycle controls. Keep Telegram disabled.
 9. Use non-live local fixtures first. Then, only with the user's deliberate action, preview a retained supported application page, verify unresolved and sensitive behavior, fill reviewed fields, inspect Undo, and manually complete/submit if desired. Do not use a live employer form as an automated acceptance test.
@@ -471,6 +494,6 @@ Recovery:
 
 Tests cover fresh/v1/v2/v3/v4 migration, one concurrent backup, full retained hashes including nonempty discovery/automation history, pending-chain rollback, restore after post-check failure, constraints/indexes/append-only triggers, strict empty envelopes, ambiguity, unsupported/custom fixtures, SSRF/DNS/redirect/body limits, request/key/scope idempotency, schedule arithmetic, leases/retries/restart/cancellation, stale results, notification promotion/suppression, Telegram definitive/ambiguous outcomes, registry export/retry/conflict, 200/202/404/409/412/422/426 APIs, persistent HTMX without refresh, real-Uvicorn responsiveness, Chromium focus/mobile/console behavior, and all Phase 5.2/5.3/5.4 regressions.
 
-Phase 5.5 additionally tests profile normalization/immutability/optimistic revisions, sensitive projection isolation, managed PDF/DOCX import/recovery/hash checks, private-data backup, pairing expiry/revocation/origin/installation/protocol binding, exact application-target identity, deterministic mapping, structural passes, preview/plan fingerprints, stale zero-mutation behavior, capability/document scope, idempotent result/undo/confirmation, and hostile inputs. TypeScript tests cover both adapters and extension security contracts. Real Chromium runs only local sanitized Greenhouse/Lever fixtures with all unexpected network aborted and proves native events, file assignment, undo, stale-form zero mutation, and zero Submit/final-button activation.
+Phase 5.5 additionally tests profile normalization/immutability/optimistic revisions, sensitive projection isolation, managed PDF/DOCX import/recovery/hash checks, bounded extractor-v2 coverage and exclusions, automatic non-overwriting draft population, latest-operation undo with edited-value preservation, stale-review invalidation, private-data backup, pairing expiry/revocation/origin/installation/protocol binding, exact application-target identity, deterministic mapping, structural passes, preview/plan fingerprints, stale zero-mutation behavior, capability/document scope, idempotent result/undo/confirmation, and hostile inputs. TypeScript tests cover both adapters and extension security contracts. Real Chromium runs only local sanitized Greenhouse/Lever fixtures with all unexpected network aborted and proves native events, file assignment, undo, stale-form zero mutation, and zero Submit/final-button activation.
 
 Live smoke checks are intentional, read-only, and separate from deterministic tests. Runtime counts are rollout observations, never documentation truth.

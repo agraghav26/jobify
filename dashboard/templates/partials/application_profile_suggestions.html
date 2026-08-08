@@ -1,15 +1,11 @@
-<section id="resume-suggestions" class="bg-emerald-50 rounded-lg border border-emerald-200 p-6 hidden" role="region" tabindex="-1" aria-live="polite" aria-labelledby="resume-suggestions-title">
+<section id="resume-autofill-summary" class="bg-blue-50 rounded-lg border border-blue-200 p-4 hidden" role="region" tabindex="-1" aria-live="polite" aria-labelledby="resume-autofill-title">
     <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
-            <h2 id="resume-suggestions-title" class="text-lg font-semibold text-emerald-950">Review résumé suggestions</h2>
-            <p id="resume-suggestions-status" class="text-sm text-emerald-800 mt-1"></p>
+            <h2 id="resume-autofill-title" class="text-base font-semibold text-blue-950">Résumé filled this draft</h2>
+            <p id="resume-autofill-status" class="text-sm text-blue-900 mt-1"></p>
+            <p id="resume-autofill-detail" class="text-xs text-blue-800 mt-2"></p>
         </div>
-        <button id="resume-suggestions-close" type="button" class="text-sm text-emerald-900 hover:underline">Close suggestions</button>
+        <button id="resume-autofill-undo" type="button" class="px-3 py-2 text-sm border border-blue-400 text-blue-950 rounded-lg hover:bg-blue-100">Undo this résumé fill</button>
     </div>
-    <div id="resume-suggestions-warnings" class="mt-4 text-sm text-amber-900"></div>
-    <div id="resume-suggestions-list" class="mt-4 space-y-3"></div>
-    <div class="flex flex-wrap items-center gap-3 mt-5">
-        <button id="resume-suggestions-apply" type="button" disabled class="px-4 py-2 text-sm bg-primary text-white rounded-lg disabled:opacity-50">Apply selected suggestions</button>
-        <span class="text-xs text-emerald-900">Suggestions never overwrite non-empty fields and are not saved until you review and approve the full profile.</span>
-    </div>
+    <p class="mt-2 text-xs text-blue-900">Review fields marked <strong>From résumé</strong> below. Undo removes only unchanged values from this fill; anything you edited stays.</p>
 </section>

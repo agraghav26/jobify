@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 
+from autofill.documents import create_document, import_document_version
 from core.db import get_connection, update_job_status
 
 
@@ -233,7 +234,7 @@ def test_automation_and_inbox_controls_are_persistent_and_mobile_safe(page):
     assert console_errors == []
 
 
-def test_application_profile_review_and_explicit_confirmation_are_csp_safe(page):
+def test_application_profile_review_and_single_confirmation_are_csp_safe(page):
     page, server = page
     console_errors: list[str] = []
     page.on("console", lambda message: (
@@ -255,14 +256,16 @@ def test_application_profile_review_and_explicit_confirmation_are_csp_safe(page)
     )
     page.get_by_label("Currency").fill("INR")
     page.locator('select[name="compensation.period"]').select_option("annual")
-    page.get_by_role("button", name="Review & save profile").first.click()
+    page.get_by_role("button", name="Review changes").first.click()
     page.wait_for_timeout(500)
-    assert "Validation passed" in page.locator("#profile-feedback").inner_text()
-    create = page.get_by_role("button", name="Save approved profile revision")
-    assert create.is_disabled()
-    page.get_by_label(
-        "I reviewed this revision and approve these saved facts and sensitive declarations."
-    ).check()
+    assert "ready to review" in page.locator("#profile-feedback").inner_text()
+    assert page.evaluate("document.activeElement.id") == "profile-review"
+    create = page.get_by_role("button", name="Approve & save profile")
+    assert create.is_enabled()
+    assert page.locator("#profile-review-approved").count() == 0
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 0
     create.click()
     page.get_by_text("Revision 1 active").wait_for()
     assert "Writing | https://ada.example.test/writing" in page.get_by_label(
@@ -288,7 +291,7 @@ def test_application_profile_review_and_explicit_confirmation_are_csp_safe(page)
     assert console_errors == []
 
 
-def test_profile_document_import_preserves_draft_review_and_current_role(page):
+def test_profile_resume_import_autofills_unsaved_draft_and_supports_targeted_undo(page):
     page, server = page
     console_errors: list[str] = []
     page.on("console", lambda message: (
@@ -296,6 +299,20 @@ def test_profile_document_import_preserves_draft_review_and_current_role(page):
     ))
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(server["url"] + "/application-profile")
+    page.evaluate("""() => {
+        const help = document.createElement("span");
+        help.id = "existing-skills-help";
+        help.textContent = "Existing skills help";
+        help.className = "sr-only";
+        document.body.appendChild(help);
+        const skills = document.querySelector('[name="skills"]');
+        skills.setAttribute("aria-describedby", help.id);
+        skills.setAttribute("title", "Existing skills title");
+    }""")
+
+    assert page.locator("#document-import-form").evaluate(
+        "form => Boolean(form.compareDocumentPosition(document.getElementById('application-profile-form')) & Node.DOCUMENT_POSITION_FOLLOWING)"
+    )
 
     page.get_by_label("First name").fill("Ada")
     page.get_by_label("Email").fill("typed@example.test")
@@ -323,22 +340,21 @@ def test_profile_document_import_preserves_draft_review_and_current_role(page):
     }""")
     assert guard is True
 
-    page.get_by_role("button", name="Review & save profile").first.click()
-    page.get_by_text("Review before saving").wait_for()
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_text("Save these profile changes?").wait_for()
     preview_before = page.locator("#profile-review-json").text_content()
     assert preview_before is not None
     preview = json.loads(preview_before)
     assert preview["facts"]["employment"][0]["current"] is True
     assert "end_date" not in preview["facts"]["employment"][0]
     assert page.locator("#profile-dirty-indicator").inner_text() == (
-        "Review ready — approval still required"
+        "Review ready — choose Approve & save profile"
     )
-    approval = page.get_by_label(
-        "I reviewed this revision and approve these saved facts and sensitive declarations."
-    )
-    approval.check()
-    save = page.get_by_role("button", name="Save approved profile revision")
+    save = page.get_by_role("button", name="Approve & save profile")
     assert save.is_enabled()
+    review_summary = page.locator("#profile-review-summary").inner_text()
+    assert "Work history will be added." in review_summary
+    assert "facts." not in review_summary
 
     page.evaluate("window.__jobifyDraftMarker = 'preserved'")
     document_form = page.locator("#document-import-form")
@@ -347,49 +363,54 @@ def test_profile_document_import_preserves_draft_review_and_current_role(page):
         "name": "resume.docx",
         "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "buffer": _resume_docx_bytes([
-            "Email: parsed@example.test",
-            "SKILLS",
-            "Python",
+                "Email: parsed@example.test",
+                "SKILLS",
+                "Python, SQL",
             "WORK EXPERIENCE",
             "Second Engines | Engineer | Pune | 2023-01 | 2024-12",
         ]),
     })
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__resumeUploadStarted = false;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url.startsWith("/api/application-documents/") &&
+                url.endsWith("/versions") && !window.__resumeUploadStarted) {
+                window.__resumeUploadStarted = true;
+                await new Promise(resolve => { window.__releaseResumeUpload = resolve; });
+            }
+            return originalFetch(url, options);
+        };
+    }""")
     document_form.get_by_role("button", name="Import immutable version").click()
-    page.get_by_text(
-        "Document imported. Your unsaved profile and review are unchanged."
-    ).wait_for()
+    for _ in range(100):
+        if page.evaluate("window.__resumeUploadStarted === true"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Résumé upload did not start")
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert page.locator("#profile-confirm-save").is_disabled()
+    page.evaluate("window.__releaseResumeUpload()")
+    page.locator("#resume-autofill-summary").wait_for(state="visible")
+    page.get_by_text("safe empty profile fields were added", exact=False).wait_for()
 
     assert page.evaluate("window.__jobifyDraftMarker") == "preserved"
     assert page.get_by_label("First name").input_value() == "Ada"
-    assert not page.locator("#profile-review").evaluate(
+    assert page.locator("#profile-review").evaluate(
         "element => element.classList.contains('hidden')"
     )
-    assert page.locator("#profile-review-json").text_content() == preview_before
-    assert approval.is_checked()
-    assert save.is_enabled()
+    assert page.locator("#profile-confirm-save").is_disabled()
     assert "General resume" in page.locator("#application-document-list").inner_text()
     assert "General resume" in page.locator(
         'select[name="document_defaults.resume"]'
     ).inner_text()
-    assert page.locator("#profile-dirty-indicator").inner_text() == (
-        "Review ready — approval still required"
-    )
-
-    page.get_by_role("button", name="Suggest profile fields").click()
-    page.get_by_text("unapproved suggestions", exact=False).wait_for()
-    email_suggestion = page.get_by_label("Use Email suggestion")
-    assert email_suggestion.is_disabled()
     assert page.locator('input[name="contact.email"]').input_value() == (
         "typed@example.test"
     )
-    page.get_by_label("Use Skills suggestion").check()
-    page.get_by_label("Use Employment entry suggestion").check()
-    page.get_by_role("button", name="Apply selected suggestions").click()
-    page.get_by_text("2 résumé suggestions applied", exact=False).wait_for()
-    assert page.locator('input[name="contact.email"]').input_value() == (
-        "typed@example.test"
-    )
-    assert page.get_by_label("Skills (one per line)").input_value() == "Python"
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nSQL"
     assert page.locator(
         '[data-repeat-list="employment"] > [data-repeat-item]'
     ).count() == 2
@@ -399,6 +420,51 @@ def test_profile_document_import_preserves_draft_review_and_current_role(page):
     assert page.locator("#profile-dirty-indicator").inner_text() == (
         "Unsaved profile changes"
     )
+    assert page.locator(".resume-derived-draft").count() == 2
+    assert page.locator(".resume-source-badge").count() == 2
+    assert page.locator(".resume-source-badge").all_text_contents() == [
+        "From résumé", "From résumé"
+    ]
+    skills_field = page.get_by_label("Skills (one per line)")
+    assert skills_field.get_attribute("aria-describedby") == (
+        "existing-skills-help resume-autofill-field-description"
+    )
+    assert skills_field.get_attribute("title") == "Unsaved draft value from General resume · v1"
+    assert page.locator("#resume-suggestions").count() == 0
+
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    page.get_by_text("3 unchanged résumé additions were removed", exact=False).wait_for()
+    assert page.evaluate("document.activeElement.id") == "profile-feedback"
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert skills_field.get_attribute("aria-describedby") == "existing-skills-help"
+    assert skills_field.get_attribute("title") == "Existing skills title"
+    assert skills_field.get_attribute("data-resume-autofill-batch") is None
+    assert page.locator(
+        '[data-repeat-list="employment"] > [data-repeat-item]'
+    ).count() == 1
+    assert page.locator('input[name="contact.email"]').input_value() == (
+        "typed@example.test"
+    )
+    assert page.get_by_label("First name").input_value() == "Ada"
+
+    page.get_by_role("button", name="Fill empty profile fields").click()
+    page.locator("#profile-feedback").get_by_text(
+        "2 profile areas were filled", exact=False
+    ).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nSQL"
+    assert page.locator(
+        '[data-repeat-list="employment"] > [data-repeat-item]'
+    ).count() == 2
+    page.get_by_label("Skills (one per line)").fill("Python\nRust")
+    assert skills_field.get_attribute("aria-describedby") == "existing-skills-help"
+    assert skills_field.get_attribute("title") == "Existing skills title"
+    assert skills_field.get_attribute("data-resume-autofill-batch") is None
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    page.get_by_text("manually edited value was preserved", exact=False).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nRust"
+    assert page.locator(
+        '[data-repeat-list="employment"] > [data-repeat-item]'
+    ).count() == 1
     conn = sqlite3.connect(server["db_path"])
     assert conn.execute(
         "SELECT COUNT(*) FROM application_profile_revisions"
@@ -406,6 +472,50 @@ def test_profile_document_import_preserves_draft_review_and_current_role(page):
     conn.close()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert console_errors == []
+
+
+def test_resume_fill_has_one_friendly_review_and_one_final_save(page):
+    page, server = page
+    revision_posts: list[str] = []
+    page.on("request", lambda request: (
+        revision_posts.append(request.url)
+        if request.method == "POST" and
+        request.url == server["url"] + "/api/application-profile/revisions"
+        else None
+    ))
+    page.goto(server["url"] + "/application-profile")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Save-flow résumé")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes([
+            "Ada Lovelace",
+            "Email: ada@example.test",
+            "SKILLS",
+            "Python, SQL",
+        ]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.get_by_role("heading", name="Résumé filled this draft").wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nSQL"
+    assert page.locator(".resume-source-badge").count() >= 1
+
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_role("heading", name="Save these profile changes?").wait_for()
+    assert "Skills will be added." in page.locator("#profile-review-summary").inner_text()
+    page.get_by_role("button", name="Approve & save profile").click()
+    page.get_by_text("Revision 1 active").wait_for()
+
+    assert len(revision_posts) == 1
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nSQL"
+    assert page.locator(".resume-source-badge").count() == 0
+    assert page.locator("#resume-autofill-summary").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 1
 
 
 def test_profile_reset_restores_repeat_entries_and_month_controls(page):
@@ -485,6 +595,349 @@ def test_profile_reset_restores_repeat_entries_and_month_controls(page):
     ).fetchone()[0]
     assert '"start_date":"2020-01-15"' in stored
     assert '"end_date":"2024-02-28"' in stored
+
+
+def test_profile_validation_never_reopens_a_stale_review(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Ada")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__validationStarted = false;
+        window.__validationDelayed = false;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url === "/api/application-profile/revisions/validate" &&
+                !window.__validationDelayed) {
+                window.__validationDelayed = true;
+                window.__validationStarted = true;
+                await new Promise(resolve => { window.__releaseValidation = resolve; });
+            }
+            return originalFetch(url, options);
+        };
+    }""")
+
+    page.get_by_role("button", name="Review changes").first.click()
+    page.wait_for_function("window.__validationStarted === true")
+    page.get_by_label("Last name").fill("Changed")
+    page.evaluate("window.__releaseValidation()")
+    page.get_by_text("changed while validation was running", exact=False).wait_for()
+
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert page.locator("#profile-dirty-indicator").inner_text() == (
+        "Unsaved profile changes"
+    )
+
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_text("Save these profile changes?").wait_for()
+    preferred_name = page.get_by_label("Preferred name")
+    preferred_name.fill("Grace")
+    assert page.evaluate("document.activeElement.name") == "identity.preferred_name"
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+
+
+def test_profile_save_failure_keeps_the_validated_review_actionable(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Ada")
+    page.get_by_role("button", name="Add employment").click()
+    employment = page.locator('[data-repeat-list="employment"] [data-repeat-item]')
+    employment.locator('[data-field="employer"]').fill("Example")
+    employment.locator('[data-field="current"]').check()
+    end_date = employment.locator('[data-field="end_date"]')
+    assert end_date.is_disabled()
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_text("Save these profile changes?").wait_for()
+    save = page.get_by_role("button", name="Approve & save profile")
+    assert save.is_enabled()
+
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__profileSaveCalls = 0;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url !== "/api/application-profile/revisions") {
+                return originalFetch(url, options);
+            }
+            window.__profileSaveCalls += 1;
+            if (window.__profileSaveCalls === 1) {
+                window.__profileSaveStarted = true;
+                await new Promise(resolve => { window.__releaseProfileSave = resolve; });
+            }
+            return new Response(JSON.stringify({
+                detail: "Profile changed elsewhere; review and retry."
+            }), {status: 409, headers: {"Content-Type": "application/json"}});
+        };
+    }""")
+    save.click()
+    page.wait_for_function("window.__profileSaveStarted === true")
+    workspace = page.locator("#application-profile-workspace")
+    assert workspace.evaluate("element => element.inert")
+    assert workspace.get_attribute("aria-busy") == "true"
+    assert save.is_disabled()
+    assert page.evaluate("document.activeElement.id") == "profile-feedback"
+    assert "Saving the approved profile" in page.locator("#profile-feedback").inner_text()
+    page.evaluate("""() => {
+        document.getElementById("profile-cancel-review").click();
+        document.getElementById("profile-confirm-save").click();
+        document.querySelector('[name="identity.first_name"]').focus();
+    }""")
+    assert page.evaluate("window.__profileSaveCalls") == 1
+    assert page.evaluate("document.activeElement.id") == "profile-feedback"
+    assert not page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 0
+
+    page.evaluate("window.__releaseProfileSave()")
+    page.get_by_text("Profile changed elsewhere", exact=False).wait_for()
+
+    assert not workspace.evaluate("element => element.inert")
+    assert workspace.get_attribute("aria-busy") is None
+    assert save.is_enabled()
+    assert end_date.is_disabled()
+    assert page.evaluate("document.activeElement.id") == "profile-review"
+    assert page.locator("#profile-review").evaluate(
+        "element => { const box = element.getBoundingClientRect(); "
+        "return box.bottom > 0 && box.top < window.innerHeight; }"
+    )
+    assert not page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 0
+    save.click()
+    page.wait_for_function("window.__profileSaveCalls === 2")
+    page.get_by_text("Profile changed elsewhere", exact=False).wait_for()
+    assert save.is_enabled()
+
+
+def test_profile_review_uses_friendly_update_and_removal_labels_and_back_preserves_draft(page):
+    page, server = page
+    from autofill.profile import create_profile_revision
+
+    conn = get_connection(server["db_path"])
+    create_profile_revision(
+        conn,
+        expected_state_revision=0,
+        facts={"contact": {"phone": "+919876543210"}, "skills": ["Python"]},
+        sensitive_facts={"answers": [{
+            "question": "Voluntary declaration",
+            "answer_type": "single_select",
+            "value": "Prefer not to say",
+            "category": "demographic",
+        }]},
+    )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("Phone").fill("+919999999999")
+    page.get_by_label("Skills (one per line)").fill("")
+    page.get_by_role("button", name="Remove sensitive declaration").click()
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_text("Save these profile changes?").wait_for()
+
+    summary = page.locator("#profile-review-summary").inner_text()
+    assert "Phone will be updated." in summary
+    assert "Skills will be removed." in summary
+    assert "Sensitive declarations will be removed." in summary
+    assert "facts." not in summary
+    assert page.evaluate("document.activeElement.id") == "profile-review"
+
+    page.get_by_role("button", name="Back to editing").click()
+    assert page.get_by_label("Phone").input_value() == "+919999999999"
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert page.locator("#profile-confirm-save").is_disabled()
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 1
+
+
+def test_resume_import_supersedes_in_flight_profile_validation(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Ada")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__validationStarted = false;
+        window.__uploadStarted = false;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url === "/api/application-profile/revisions/validate") {
+                window.__validationStarted = true;
+                await new Promise(resolve => { window.__releaseValidation = resolve; });
+            }
+            if (url.startsWith("/api/application-documents/") &&
+                url.endsWith("/versions") && !window.__uploadStarted) {
+                window.__uploadStarted = true;
+                await new Promise(resolve => { window.__releaseUpload = resolve; });
+            }
+            return originalFetch(url, options);
+        };
+    }""")
+    page.get_by_role("button", name="Review changes").first.click()
+    for _ in range(100):
+        if page.evaluate("window.__validationStarted === true"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Profile validation did not start")
+
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Validation race resume")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Python"]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    for _ in range(100):
+        if page.evaluate("window.__uploadStarted === true"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Résumé upload did not start")
+
+    page.evaluate("window.__releaseValidation()")
+    page.get_by_text("superseded this validation", exact=False).wait_for()
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+    assert page.locator("#profile-confirm-save").is_disabled()
+
+    page.evaluate("window.__releaseUpload()")
+    page.locator("#resume-autofill-summary").wait_for(state="visible")
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python"
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 0
+
+
+def test_profile_save_fences_an_already_running_resume_extraction(page):
+    page, server = page
+    conn = get_connection(server["db_path"])
+    document = create_document(conn, kind="resume", label="Delayed résumé")
+    import_document_version(
+        conn,
+        storage_dir=server["documents_dir"],
+        document_id=document["id"],
+        filename="resume.docx",
+        content=_resume_docx_bytes(["SKILLS", "Must not arrive late"]),
+    )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Ada")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url.endsWith("/profile-suggestions")) {
+                window.__lateExtractionStarted = true;
+                await new Promise(resolve => { window.__releaseLateExtraction = resolve; });
+            }
+            if (url === "/api/application-profile/revisions") {
+                window.__lateSaveStarted = true;
+                await new Promise(resolve => { window.__releaseLateSave = resolve; });
+            }
+            return originalFetch(url, options);
+        };
+    }""")
+    refill = page.get_by_role("button", name="Fill empty profile fields")
+    refill.click()
+    page.wait_for_function("window.__lateExtractionStarted === true")
+
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_role("heading", name="Save these profile changes?").wait_for()
+    page.get_by_role("button", name="Approve & save profile").click()
+    page.wait_for_function("window.__lateSaveStarted === true")
+    assert page.locator("#application-profile-workspace").evaluate(
+        "element => element.inert"
+    )
+
+    page.evaluate("window.__releaseLateExtraction()")
+    page.wait_for_function(
+        "() => !document.querySelector('[data-resume-autofill]').disabled"
+    )
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert page.locator(".resume-source-badge").count() == 0
+    assert "Saving the approved profile" in page.locator("#profile-feedback").inner_text()
+    assert sqlite3.connect(server["db_path"]).execute(
+        "SELECT COUNT(*) FROM application_profile_revisions"
+    ).fetchone()[0] == 0
+
+    page.evaluate("window.__releaseLateSave()")
+    page.get_by_text("Revision 1 active").wait_for()
+    assert page.get_by_label("First name").input_value() == "Ada"
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    stored = sqlite3.connect(server["db_path"]).execute(
+        "SELECT facts_json FROM application_profile_revisions"
+    ).fetchone()[0]
+    assert "Must not arrive late" not in stored
+
+
+def test_stale_validation_cannot_hide_newer_review_or_survive_cancel(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Ada")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__validationCalls = 0;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url !== "/api/application-profile/revisions/validate") {
+                return originalFetch(url, options);
+            }
+            const call = ++window.__validationCalls;
+            if (call === 1) {
+                await new Promise(resolve => { window.__releaseOldValidation = resolve; });
+            }
+            if (call === 3) {
+                await new Promise(resolve => { window.__releaseCancelledValidation = resolve; });
+            }
+            const response = await originalFetch(url, options);
+            if (call === 1) { window.__oldValidationFinished = true; }
+            return response;
+        };
+    }""")
+
+    review_button = page.get_by_role("button", name="Review changes").first
+    review_button.click()
+    for _ in range(100):
+        if page.evaluate("window.__validationCalls === 1"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("First profile validation did not start")
+    page.get_by_label("Last name").fill("Current")
+    review_button.click()
+    page.get_by_text("Save these profile changes?").wait_for()
+
+    page.evaluate("window.__releaseOldValidation()")
+    page.wait_for_function("window.__oldValidationFinished === true")
+    assert "ready to review" in page.locator("#profile-feedback").inner_text()
+    assert not page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+
+    review_button.click()
+    for _ in range(100):
+        if page.evaluate("window.__validationCalls === 3"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Third profile validation did not start")
+    page.get_by_role("button", name="Back to editing").click()
+    page.evaluate("window.__releaseCancelledValidation()")
+    page.get_by_text("superseded this validation", exact=False).wait_for()
+    assert page.locator("#profile-review").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
 
 
 def test_dirty_draft_confirmation_precedes_activation_and_pairing_revoke(page):
@@ -576,15 +1029,18 @@ def test_archiving_a_reviewed_default_clears_it_and_invalidates_preview(page):
         "buffer": _resume_docx_bytes(["Email: reviewed@example.test"]),
     })
     document_form.get_by_role("button", name="Import immutable version").click()
-    page.get_by_text("Document imported.", exact=False).wait_for()
+    page.get_by_text("Résumé imported", exact=False).wait_for()
+    assert page.locator('input[name="contact.email"]').input_value() == (
+        "reviewed@example.test"
+    )
 
     default_resume = page.locator('select[name="document_defaults.resume"]')
     version_id = default_resume.locator("option").nth(1).get_attribute("value")
     assert version_id
     page.get_by_label("First name").fill("Reviewed draft")
     default_resume.select_option(version_id)
-    page.get_by_role("button", name="Review & save profile").first.click()
-    page.get_by_text("Review before saving").wait_for()
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_text("Save these profile changes?").wait_for()
     assert json.loads(page.locator("#profile-review-json").text_content())[
         "document_defaults"
     ]["resume"] == version_id
@@ -696,7 +1152,7 @@ def test_committed_document_mutations_recover_with_get_only_refresh(page):
     conn.close()
 
 
-def test_resume_suggestion_panel_manages_focus_and_unique_labels(page):
+def test_resume_autofill_preserves_duplicates_without_stealing_focus(page):
     page, server = page
     page.goto(server["url"] + "/application-profile")
     page.get_by_role("button", name="Add certification").click()
@@ -720,26 +1176,363 @@ def test_resume_suggestion_panel_manages_focus_and_unique_labels(page):
         ]),
     })
     document_form.get_by_role("button", name="Import immutable version").click()
-    page.get_by_text("Document imported.", exact=False).wait_for()
-
-    trigger = page.get_by_role("button", name="Suggest profile fields")
-    trigger.click()
-    panel = page.locator("#resume-suggestions")
+    panel = page.locator("#resume-autofill-summary")
     panel.wait_for(state="visible")
-    assert page.evaluate("document.activeElement.id") == "resume-suggestions"
-    skill_choices = panel.locator('input[aria-label^="Use Skills suggestion"]')
-    assert skill_choices.count() == 2
-    labels = [skill_choices.nth(index).get_attribute("aria-label") for index in range(2)]
-    assert labels[0] != labels[1]
-    assert "1 of 2" in labels[0]
-    assert "2 of 2" in labels[1]
-    certification_choices = panel.locator(
-        'input[aria-label^="Use Certification entry suggestion"]'
+    assert page.evaluate("document.activeElement.id !== 'resume-autofill-summary'")
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python\nSQL"
+    certifications = page.locator(
+        '[data-repeat-list="certifications"] > [data-repeat-item]'
     )
-    assert certification_choices.count() == 2
-    assert certification_choices.nth(0).is_disabled()
-    assert certification_choices.nth(1).is_enabled()
+    assert certifications.count() == 2
+    assert certifications.first.locator('[data-field="issued_date"]').input_value() == "2023-01"
+    assert certifications.last.locator('[data-field="issued_date"]').input_value() == "2024-01"
 
-    panel.get_by_role("button", name="Close suggestions").click()
+    panel.get_by_role("button", name="Undo this résumé fill").click()
     panel.wait_for(state="hidden")
-    assert trigger.evaluate("element => document.activeElement === element")
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert certifications.count() == 1
+
+    version_form = page.locator("[data-document-version-form]")
+    version_form.locator('input[name="file"]').set_input_files({
+        "name": "resume-v2.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Rust"]),
+    })
+    version_form.get_by_role("button", name="Import version").click()
+    page.locator("#resume-autofill-status").get_by_text(
+        "filled from Focus resume · v2", exact=False
+    ).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Rust"
+    assert "2 immutable versions" in page.locator(
+        "#application-document-list"
+    ).inner_text()
+
+    version_form = page.locator("[data-document-version-form]")
+    version_form.locator('input[name="file"]').set_input_files({
+        "name": "resume-v3.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Go"]),
+    })
+    version_form.get_by_role("button", name="Import version").click()
+    page.locator("#resume-autofill-status").get_by_text(
+        "filled from Focus resume · v3", exact=False
+    ).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Rust\nGo"
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Rust"
+
+
+def test_cover_letter_import_never_runs_resume_extraction(page):
+    page, server = page
+    suggestion_requests: list[str] = []
+    page.on("request", lambda request: (
+        suggestion_requests.append(request.url)
+        if request.url.endswith("/profile-suggestions") else None
+    ))
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Existing")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('select[name="kind"]').select_option("cover_letter")
+    document_form.locator('input[name="label"]').fill("General cover")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "cover.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["Email: should-not-parse@example.test"]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.get_by_text("Document imported. Your unsaved profile values were preserved.").wait_for()
+    assert suggestion_requests == []
+    assert page.get_by_label("First name").input_value() == "Existing"
+    assert page.locator('input[name="contact.email"]').input_value() == ""
+    assert page.locator("#resume-autofill-summary").evaluate(
+        "element => element.classList.contains('hidden')"
+    )
+
+
+def test_resume_autofill_fails_closed_when_extractor_is_not_ready(page):
+    page, server = page
+    page.route("**/profile-suggestions", lambda route: route.fulfill(
+        status=200,
+        content_type="application/json",
+        body=json.dumps({
+            "status": "failed",
+            "reason_code": "resume_extraction_busy",
+            "suggestions": [{
+                "suggestion_id": "a" * 64,
+                "field_path": "contact.email",
+                "value": "must-not-apply@example.test",
+            }],
+            "warnings": [],
+        }),
+    ))
+    page.goto(server["url"] + "/application-profile")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Busy parser resume")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["Email: fixture@example.test"]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.locator("#profile-feedback").get_by_text(
+        "local extraction stopped safely", exact=False
+    ).wait_for()
+
+    page.get_by_role("heading", name="Résumé saved, profile unchanged").wait_for()
+    assert "resume extraction busy" in page.locator("#resume-autofill-status").inner_text()
+    assert page.locator("#resume-autofill-detail").inner_text() == (
+        "Your current profile draft was not changed."
+    )
+    assert "Busy parser resume" in page.locator(
+        "#application-document-list"
+    ).inner_text()
+    assert page.locator('input[name="contact.email"]').input_value() == ""
+    assert page.get_by_role(
+        "button", name="Undo this résumé fill"
+    ).is_disabled()
+    conn = sqlite3.connect(server["db_path"])
+    assert conn.execute("SELECT COUNT(*) FROM application_documents").fetchone()[0] == 1
+    assert conn.execute("SELECT COUNT(*) FROM application_profile_revisions").fetchone()[0] == 0
+    conn.close()
+
+
+def test_failed_later_resume_read_preserves_previous_fill_markers_and_undo(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Stable résumé")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Python"]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.get_by_role("heading", name="Résumé filled this draft").wait_for()
+    previous_status = page.locator("#resume-autofill-status").inner_text()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python"
+    assert page.locator(".resume-source-badge").count() == 1
+
+    page.route("**/profile-suggestions", lambda route: route.fulfill(
+        status=200,
+        content_type="application/json",
+        body=json.dumps({
+            "status": "failed",
+            "reason_code": "resume_extraction_busy",
+            "suggestions": [],
+            "warnings": [],
+        }),
+    ))
+    page.get_by_role("button", name="Fill empty profile fields").click()
+    page.get_by_text("Local résumé extraction stopped safely", exact=False).wait_for()
+
+    assert page.locator("#resume-autofill-status").inner_text() == previous_status
+    assert page.locator(".resume-source-badge").count() == 1
+    undo = page.get_by_role("button", name="Undo this résumé fill")
+    assert undo.is_enabled()
+
+    page.unroute("**/profile-suggestions")
+    page.route("**/profile-suggestions", lambda route: route.fulfill(
+        status=500,
+        content_type="application/json",
+        body=json.dumps({"detail": "Temporary extraction outage"}),
+    ))
+    page.get_by_role("button", name="Fill empty profile fields").click()
+    page.get_by_text("Temporary extraction outage", exact=False).wait_for()
+    assert page.locator("#resume-autofill-status").inner_text() == previous_status
+    assert page.locator(".resume-source-badge").count() == 1
+    assert undo.is_enabled()
+    undo.click()
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert page.locator(".resume-source-badge").count() == 0
+
+
+def test_first_resume_no_op_uses_a_compact_friendly_status(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("Skills (one per line)").fill("Python")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Duplicate-only résumé")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Python"]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+
+    page.get_by_role("heading", name="No new résumé fields to add").wait_for()
+    assert "had no clear new values" in page.locator("#resume-autofill-status").inner_text()
+    assert page.locator("#resume-autofill-detail").inner_text().startswith(
+        "1 résumé item was left unchanged"
+    )
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python"
+    assert page.locator(".resume-source-badge").count() == 0
+    assert page.get_by_role("button", name="Undo this résumé fill").is_disabled()
+
+
+def test_resume_autofill_keeps_conflicting_scalar_candidates_manual(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Ambiguous email resume")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes([
+            "Email: first@example.test; second@example.test",
+            "SKILLS",
+            "Python",
+        ]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.locator("#resume-autofill-summary").wait_for(state="visible")
+
+    assert page.locator('input[name="contact.email"]').input_value() == ""
+    assert page.get_by_label("Skills (one per line)").input_value() == "Python"
+    assert "left unchanged" in page.locator("#resume-autofill-detail").inner_text()
+
+
+def test_resume_undo_preserves_a_manually_edited_history_entry(page):
+    page, server = page
+    page.goto(server["url"] + "/application-profile")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Editable history")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes([
+            "WORK EXPERIENCE",
+            "Example Labs | Engineer | Pune | 2023-01 | Present",
+        ]),
+    })
+    document_form.get_by_role("button", name="Import immutable version").click()
+    page.locator("#resume-autofill-summary").wait_for(state="visible")
+    employment = page.locator(
+        '[data-repeat-list="employment"] > [data-repeat-item]'
+    )
+    assert employment.count() == 1
+    employment.locator('[data-field="title"]').fill("Senior Engineer")
+
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    page.get_by_text("manually edited value was preserved", exact=False).wait_for()
+    assert employment.count() == 1
+    assert employment.locator('[data-field="title"]').input_value() == "Senior Engineer"
+
+
+def test_resume_autofill_fences_out_of_order_extraction_responses(page):
+    page, server = page
+    conn = get_connection(server["db_path"])
+    document = create_document(conn, kind="resume", label="Ordered resume")
+    for number in (1, 2):
+        import_document_version(
+            conn,
+            storage_dir=server["documents_dir"],
+            document_id=document["id"],
+            filename=f"resume-v{number}.docx",
+            content=_resume_docx_bytes(["SKILLS", f"Fixture {number}"]),
+        )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__resumeSuggestionCalls = 0;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (!url.endsWith("/profile-suggestions")) {
+                return originalFetch(url, options);
+            }
+            const call = ++window.__resumeSuggestionCalls;
+            if (call === 1) {
+                await new Promise(resolve => { window.__releaseOlderResume = resolve; });
+            }
+            if (call === 3) {
+                await new Promise(resolve => { window.__releaseResetResume = resolve; });
+            }
+            const skill = call === 1 ? "Older result" : "Newer result";
+            return new Response(JSON.stringify({
+                status: "ready",
+                reason_code: null,
+                suggestions: [{
+                    suggestion_id: call.toString().repeat(64),
+                    field_path: "skills",
+                    value: skill
+                }],
+                warnings: []
+            }), {status: 200, headers: {"Content-Type": "application/json"}});
+        };
+    }""")
+
+    refill = page.get_by_role("button", name="Fill empty profile fields")
+    assert refill.count() == 2
+    refill.nth(0).click()
+    page.wait_for_function("window.__resumeSuggestionCalls === 1")
+    refill.nth(1).click()
+    page.locator("#profile-feedback").get_by_text(
+        "1 profile area was filled", exact=False
+    ).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Newer result"
+
+    page.evaluate("window.__releaseOlderResume()")
+    page.get_by_text("operation was superseded", exact=False).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == "Newer result"
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+
+    refill.nth(0).click()
+    for _ in range(100):
+        if page.evaluate("window.__resumeSuggestionCalls === 3"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Third résumé extraction did not start")
+    page.get_by_role("button", name="Reset", exact=True).click()
+    page.evaluate("window.__releaseResetResume()")
+    page.get_by_text("operation was superseded", exact=False).wait_for()
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+
+
+def test_profile_reset_during_resume_upload_supersedes_later_extraction(page):
+    page, server = page
+    suggestion_requests: list[str] = []
+    page.on("request", lambda request: (
+        suggestion_requests.append(request.url)
+        if request.url.endswith("/profile-suggestions") else None
+    ))
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_label("First name").fill("Unsaved")
+    document_form = page.locator("#document-import-form")
+    document_form.locator('input[name="label"]').fill("Reset during upload")
+    document_form.locator('input[name="file"]').set_input_files({
+        "name": "resume.docx",
+        "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "buffer": _resume_docx_bytes(["SKILLS", "Must not appear"]),
+    })
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.__uploadStarted = false;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (url.startsWith("/api/application-documents/") &&
+                url.endsWith("/versions") && !window.__uploadStarted) {
+                window.__uploadStarted = true;
+                await new Promise(resolve => { window.__releaseUpload = resolve; });
+            }
+            return originalFetch(url, options);
+        };
+    }""")
+
+    document_form.get_by_role("button", name="Import immutable version").click()
+    for _ in range(100):
+        if page.evaluate("window.__uploadStarted === true"):
+            break
+        page.wait_for_timeout(50)
+    else:
+        pytest.fail("Résumé upload did not start")
+    page.get_by_role("button", name="Reset", exact=True).click()
+    page.evaluate("window.__releaseUpload()")
+    page.get_by_text("draft extraction was superseded", exact=False).wait_for()
+
+    assert "Reset during upload" in page.locator(
+        "#application-document-list"
+    ).inner_text()
+    assert page.get_by_label("First name").input_value() == ""
+    assert page.get_by_label("Skills (one per line)").input_value() == ""
+    assert suggestion_requests == []

@@ -186,12 +186,24 @@ profile/document/session provenance rather than fabricate a profile revision.
 ## D025 — Résumé extraction proposes facts but never becomes profile authority
 
 Managed résumé versions may be parsed locally into transient, unapproved profile
-suggestions. Importing a document does not parse it automatically. The user explicitly
-requests suggestions, selects individual non-overwriting additions, then completes the
-normal whole-profile review and approval before any value becomes autofill authority.
-Existing non-empty editor values always win.
+suggestions. Importing a résumé automatically requests local extraction and adds only
+unambiguous, non-conflicting suggestions to the unsaved browser draft; cover-letter
+imports do not. Existing non-empty editor values always win, imported draft values are
+visibly attributed and can be removed or undone. A failed or no-op later extraction
+preserves the last successful fill's provenance and undo boundary, and a parser failure
+never turns a successful immutable import into a failed import. The same action can be requested
+again for an existing résumé version. The user still completes the normal normalized
+whole-profile review and explicit approval before any value becomes autofill authority.
+After server validation, the **Approve & save profile** button is itself that explicit
+approval; a second approval checkbox would add friction without adding authority.
+The final write locks the profile workspace until success or a recoverable failure so
+editing cannot race with the immutable revision being committed.
 
-The first extractor supports DOCX and text-based PDF content. Both parsers run in a
+Extractor contract v2 supports DOCX and text-based PDF content, cautious header
+identity/contact/profile links, explicit skills, pipe-delimited records, and bounded
+common employer-first or institution-first multiline history. Ambiguous title-first,
+three-line, year-only, graduation-only, and other unsupported layouts remain manual;
+confidence never turns a suggestion into authority. Both parsers run in a
 separate local process with CPU, memory-growth, wall-time, input, output, expanded
 container/stream, page, unit, and character bounds. One process-wide extraction slot
 prevents aggregate memory amplification, and PDF text extraction cannot invoke an

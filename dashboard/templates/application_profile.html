@@ -16,14 +16,15 @@
     </div>
 </div>
 
-<div id="profile-feedback" class="mb-4" role="status" aria-live="polite"></div>
+<div id="profile-feedback" class="mb-4" role="status" aria-live="polite" tabindex="-1"></div>
+<span id="resume-autofill-field-description" class="sr-only">This unsaved value came from the latest résumé fill.</span>
 
-<div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+<div id="application-profile-workspace" class="grid grid-cols-1 xl:grid-cols-3 gap-6">
     <section class="xl:col-span-2 space-y-6">
-        {% include "partials/application_profile_form.html" %}
-        {% include "partials/application_profile_suggestions.html" %}
-        {% include "partials/application_profile_review.html" %}
         {% include "partials/application_documents.html" %}
+        {% include "partials/application_profile_suggestions.html" %}
+        {% include "partials/application_profile_form.html" %}
+        {% include "partials/application_profile_review.html" %}
     </section>
     <aside class="space-y-6">
         {% include "partials/extension_pairings.html" %}

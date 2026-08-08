@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import sqlite3
 import stat
@@ -12,7 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
-from core.database_safety import capture_snapshot
+from core import database_safety
+from core.database_safety import capture_snapshot, secure_sqlite_files
 from core.db import add_company, add_job, get_connection, init_db, update_job_status
 from core.migrations import latest_schema_version, migrate
 
@@ -97,6 +99,62 @@ def test_fresh_database_initializes_directly_at_v5_without_backup(tmp_path):
     assert stat.S_IMODE(backup_dir.stat().st_mode) == 0o700
     assert stat.S_IMODE(retained.stat().st_mode) == 0o600
     assert list(backup_dir.glob("*.db")) == [retained]
+
+
+def test_sqlite_sidecar_disappearance_during_hardening_is_benign(
+    tmp_path, monkeypatch,
+):
+    path = tmp_path / "sidecar-race.db"
+    path.write_bytes(b"database fixture")
+    sidecar = Path(str(path.resolve()) + "-shm")
+    sidecar.write_bytes(b"transient shared memory")
+    original_open = database_safety.os.open
+
+    def disappearing_open(target, flags, mode=0o777):
+        if Path(target) == sidecar:
+            sidecar.unlink()
+            raise FileNotFoundError(2, os.strerror(2), str(sidecar))
+        return original_open(target, flags, mode)
+
+    monkeypatch.setattr(database_safety.os, "open", disappearing_open)
+
+    assert secure_sqlite_files(path) == path.resolve()
+    assert not sidecar.exists()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_sqlite_sidecar_hardening_uses_private_mode_and_rejects_unsafe_paths(
+    tmp_path,
+):
+    path = tmp_path / "sidecar-safety.db"
+    path.write_bytes(b"database fixture")
+    wal = Path(str(path) + "-wal")
+    wal.write_bytes(b"transient write log")
+    wal.chmod(0o200)
+
+    secure_sqlite_files(path)
+
+    assert stat.S_IMODE(wal.stat().st_mode) == 0o600
+    wal.unlink()
+    Path(str(path) + "-shm").mkdir()
+    with pytest.raises(RuntimeError, match="sidecar is not a regular file"):
+        secure_sqlite_files(path)
+
+
+def test_sqlite_sidecar_hardening_rejects_symlinks_without_changing_the_target(
+    tmp_path,
+):
+    path = tmp_path / "sidecar-symlink.db"
+    path.write_bytes(b"database fixture")
+    unrelated = tmp_path / "unrelated-private-file"
+    unrelated.write_bytes(b"must not be chmodded through a sidecar symlink")
+    unrelated.chmod(0o644)
+    Path(str(path.resolve()) + "-journal").symlink_to(unrelated)
+
+    with pytest.raises(RuntimeError, match="sidecar is not a regular file"):
+        secure_sqlite_files(path)
+
+    assert stat.S_IMODE(unrelated.stat().st_mode) == 0o644
 
 
 def test_concurrent_initializers_create_exactly_one_migration_backup(tmp_path):

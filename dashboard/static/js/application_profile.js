@@ -2,12 +2,23 @@
   "use strict";
 
   var pendingRevision = null;
+  var profileReviewGeneration = 0;
+  var activeProfileValidation = null;
+  var profileSaveInFlight = false;
   var initialRevision = null;
   var formIsDirty = false;
-  var resumeSuggestionValues = new Map();
-  var resumeSuggestionTrigger = null;
+  var resumeAutofillBatch = null;
+  var resumeAutofillGeneration = 0;
   var initialRepeatSections = new Map();
   var pendingDocumentRefresh = null;
+
+  var resumeCollectionLimits = {
+    skills: 500,
+    "links.other": 20,
+    employment: 100,
+    education: 100,
+    certifications: 100
+  };
 
   var simpleSuggestionFields = new Set([
     "identity.first_name", "identity.middle_name", "identity.last_name",
@@ -22,12 +33,13 @@
     certifications: {required: "name", secondary: "issuer", date: "issued_date"}
   };
 
-  function feedback(message, kind) {
+  function feedback(message, kind, moveFocus, allowDuringSave) {
+    if (profileSaveInFlight && !allowDuringSave) { return; }
     var target = document.getElementById("profile-feedback");
     if (!target) { return; }
     target.className = "feedback feedback-" + (kind || "info") + " mb-4";
     target.textContent = message;
-    target.focus();
+    if (moveFocus) { target.focus(); }
   }
 
   function text(form, name) {
@@ -222,10 +234,58 @@
       .sort()
       .filter(function (path) { return oldValues[path] !== newValues[path]; })
       .map(function (path) {
-        if (!(path in oldValues)) { return "Added " + path; }
-        if (!(path in newValues)) { return "Removed " + path; }
-        return "Changed " + path;
+        var beforeEmpty = !(path in oldValues) || ["\"\"", "null", "[]", "{}"]
+          .includes(oldValues[path]);
+        var afterEmpty = !(path in newValues) || ["\"\"", "null", "[]", "{}"]
+          .includes(newValues[path]);
+        return {
+          action: beforeEmpty && !afterEmpty ? "added" :
+            !beforeEmpty && afterEmpty ? "removed" : "updated",
+          label: humanReviewPath(path)
+        };
       });
+  }
+
+  function humanReviewPath(path) {
+    var labels = {
+      "facts.identity.first_name": "First name",
+      "facts.identity.middle_name": "Middle name",
+      "facts.identity.last_name": "Last name",
+      "facts.identity.preferred_name": "Preferred name",
+      "facts.contact.email": "Email",
+      "facts.contact.phone": "Phone",
+      "facts.contact.address_line1": "Address line 1",
+      "facts.contact.address_line2": "Address line 2",
+      "facts.contact.city": "City",
+      "facts.contact.region": "State or region",
+      "facts.contact.postal_code": "Postal code",
+      "facts.contact.country": "Country",
+      "facts.links.linkedin": "LinkedIn",
+      "facts.links.github": "GitHub",
+      "facts.links.portfolio": "Portfolio",
+      "facts.links.other": "Other public links",
+      "facts.eligibility.work_authorized": "Work authorization",
+      "facts.eligibility.sponsorship_required": "Sponsorship requirement",
+      "facts.eligibility.relocation": "Relocation preference",
+      "facts.eligibility.travel": "Travel preference",
+      "facts.availability.available_from": "Available-from date",
+      "facts.availability.notice_period": "Notice period",
+      "facts.compensation.currency": "Compensation currency",
+      "facts.compensation.period": "Compensation period",
+      "facts.compensation.minimum": "Minimum compensation",
+      "facts.compensation.maximum": "Maximum compensation",
+      "facts.employment": "Work history",
+      "facts.education": "Education",
+      "facts.skills": "Skills",
+      "facts.certifications": "Certifications",
+      "facts.screening_answers": "Reusable screening answers",
+      "sensitive_facts.answers": "Sensitive declarations",
+      "document_defaults.resume": "Default résumé",
+      "document_defaults.cover_letter": "Default cover letter"
+    };
+    if (labels[path]) { return labels[path]; }
+    var fallback = path.split(".").pop().replaceAll("_", " ");
+    return fallback.charAt(0).toLocaleUpperCase() + fallback.slice(1);
   }
 
   function renderEditorState() {
@@ -234,7 +294,7 @@
     var unsaved = formIsDirty || Boolean(pendingRevision);
     indicator.dataset.dirty = unsaved ? "true" : "false";
     if (pendingRevision) {
-      indicator.textContent = "Review ready — approval still required";
+      indicator.textContent = "Review ready — choose Approve & save profile";
     } else {
       indicator.textContent = formIsDirty ? "Unsaved profile changes" : "No unsaved changes";
     }
@@ -251,14 +311,61 @@
     renderEditorState();
   }
 
+  function setReviewValidationBusy(form, generation) {
+    activeProfileValidation = generation;
+    form.setAttribute("aria-busy", "true");
+    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+      button.disabled = true;
+    });
+  }
+
+  function finishReviewValidation(form, generation) {
+    if (activeProfileValidation !== generation) { return; }
+    activeProfileValidation = null;
+    form.removeAttribute("aria-busy");
+    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+      button.disabled = false;
+    });
+  }
+
+  function supersedeReviewValidation() {
+    if (activeProfileValidation === null) { return; }
+    activeProfileValidation = null;
+    var form = document.getElementById("application-profile-form");
+    if (!form) { return; }
+    form.removeAttribute("aria-busy");
+    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+      button.disabled = false;
+    });
+  }
+
+  function setProfileSaving(saving) {
+    if (saving && !profileSaveInFlight) {
+      // A document upload may finish, but an extraction started against the
+      // pre-save draft must not apply after this immutable revision is fenced.
+      resumeAutofillGeneration += 1;
+    }
+    profileSaveInFlight = saving;
+    var workspace = document.getElementById("application-profile-workspace");
+    if (!workspace) { return; }
+    workspace.inert = saving;
+    workspace.classList.toggle("profile-saving", saving);
+    if (saving) {
+      workspace.setAttribute("aria-busy", "true");
+    } else {
+      workspace.removeAttribute("aria-busy");
+    }
+  }
+
   function hidePendingReview(message) {
+    if (profileSaveInFlight) { return; }
+    profileReviewGeneration += 1;
+    supersedeReviewValidation();
     if (!pendingRevision) { return; }
     pendingRevision = null;
     var review = document.getElementById("profile-review");
-    var approval = document.getElementById("profile-review-approved");
     var confirm = document.getElementById("profile-confirm-save");
     if (review) { review.classList.add("hidden"); }
-    if (approval) { approval.checked = false; }
     if (confirm) { confirm.disabled = true; }
     if (message) { feedback(message, "info"); }
     renderEditorState();
@@ -432,73 +539,32 @@
     var review = document.getElementById("profile-review");
     var preview = document.getElementById("profile-review-json");
     var summary = document.getElementById("profile-review-summary");
-    var approved = document.getElementById("profile-review-approved");
-    if (!review || !preview || !summary || !approved) { return; }
+    var confirm = document.getElementById("profile-confirm-save");
+    if (!review || !preview || !summary || !confirm) { return; }
+    review.classList.remove("hidden");
     preview.textContent = JSON.stringify(pendingRevision, null, 2);
     var changed = revisionChanges(initialRevision, pendingRevision);
     summary.replaceChildren();
     var introduction = document.createElement("p");
     introduction.textContent = changed.length ?
-      changed.length + " exact field group(s) differ from the active revision:" :
-      "No fact changed; saving would still create a new immutable approval revision.";
+      changed.length + " profile change" + (changed.length === 1 ? " is" : "s are") +
+        " ready to save:" :
+      "No profile values changed. Saving would create another approved version.";
     summary.appendChild(introduction);
     if (changed.length) {
       var list = document.createElement("ul");
       list.className = "mt-2 list-disc pl-5";
-      changed.forEach(function (description) {
+      changed.forEach(function (change) {
         var item = document.createElement("li");
-        item.textContent = description;
+        item.textContent = change.label + " will be " + change.action + ".";
         list.appendChild(item);
       });
       summary.appendChild(list);
     }
-    approved.checked = false;
-    document.getElementById("profile-confirm-save").disabled = true;
-    review.classList.remove("hidden");
+    confirm.disabled = false;
     renderEditorState();
     review.scrollIntoView({behavior: "smooth", block: "start"});
-  }
-
-  function humanSuggestionPath(path) {
-    var labels = {
-      "identity.first_name": "First name",
-      "identity.middle_name": "Middle name",
-      "identity.last_name": "Last name",
-      "identity.preferred_name": "Preferred name",
-      "contact.email": "Email",
-      "contact.phone": "Phone",
-      "contact.address_line1": "Address line 1",
-      "contact.address_line2": "Address line 2",
-      "contact.city": "City",
-      "contact.region": "Region/state",
-      "contact.postal_code": "Postal code",
-      "contact.country": "Country code",
-      "links.linkedin": "LinkedIn",
-      "links.github": "GitHub",
-      "links.portfolio": "Portfolio",
-      "links.other": "Other public link",
-      skills: "Skills",
-      employment: "Employment entry",
-      education: "Education entry",
-      certifications: "Certification entry"
-    };
-    return labels[path] || path.replaceAll("_", " ");
-  }
-
-  function suggestionSummary(value) {
-    var summary;
-    if (Array.isArray(value)) {
-      summary = value.join(", ");
-    } else if (value && typeof value === "object") {
-      summary = Object.keys(value).filter(function (key) {
-        return key !== "id" && value[key] !== "" && value[key] !== null;
-      }).map(function (key) {
-        return key.replaceAll("_", " ") + ": " + String(value[key]);
-      }).join(" · ");
-    } else {
-      summary = String(value === null || value === undefined ? "" : value);
-    }
-    return summary.length > 600 ? summary.slice(0, 597) + "…" : summary;
+    review.focus({preventScroll: true});
   }
 
   function normalizedSuggestionText(value) {
@@ -538,10 +604,13 @@
         return {available: false, reason: "Unsupported or empty suggestion"};
       }
       var existingSkills = lines(skills.value).map(normalizedSuggestionText);
-      var hasNewSkill = values.some(function (value) {
-        return !existingSkills.includes(value);
+      var newSkills = values.filter(function (value, index) {
+        return !existingSkills.includes(value) && values.indexOf(value) === index;
       });
-      return hasNewSkill ?
+      if (existingSkills.length + newSkills.length > resumeCollectionLimits.skills) {
+        return {available: false, reason: "Profile skill limit reached"};
+      }
+      return newSkills.length ?
         {available: true, reason: existingSkills.length ? "Adds without replacing saved text" : "Empty skills list"} :
         {available: false, reason: "Matching skill already exists"};
     }
@@ -560,6 +629,9 @@
         return normalizedSuggestionText(item.label) === normalizedSuggestionText(proposed.label) ||
           item.url === proposed.url;
       });
+      if (currentLinks.length >= resumeCollectionLimits["links.other"]) {
+        return {available: false, reason: "Other-link limit reached"};
+      }
       return duplicateLink ?
         {available: false, reason: "Matching link already exists"} :
         {available: true, reason: currentLinks.length ? "Adds without replacing saved text" : "Empty link list"};
@@ -569,6 +641,10 @@
       var list = document.querySelector('[data-repeat-list="' + path + '"]');
       if (!signature || !list) {
         return {available: false, reason: "Incomplete structured entry"};
+      }
+      if (list.querySelectorAll(":scope > [data-repeat-item]").length >=
+          resumeCollectionLimits[path]) {
+        return {available: false, reason: "Profile entry limit reached"};
       }
       var duplicate = Array.from(list.querySelectorAll(":scope > [data-repeat-item]")).some(
         function (item) {
@@ -587,114 +663,99 @@
     return {available: false, reason: "This field is intentionally not importable"};
   }
 
-  function updateSuggestionApplyState() {
-    var apply = document.getElementById("resume-suggestions-apply");
-    if (!apply) { return; }
-    apply.disabled = !document.querySelector(
-      '#resume-suggestions-list input[type="checkbox"]:checked:not(:disabled)'
-    );
-  }
-
-  function appendSuggestionWarning(root, warning) {
-    var item = document.createElement("p");
-    item.className = "mt-1";
-    item.textContent = String(warning || "").replaceAll("_", " ");
-    root.appendChild(item);
-  }
-
-  function showResumeSuggestions(result, label, form, trigger) {
-    var panel = document.getElementById("resume-suggestions");
-    var status = document.getElementById("resume-suggestions-status");
-    var warnings = document.getElementById("resume-suggestions-warnings");
-    var list = document.getElementById("resume-suggestions-list");
-    if (!panel || !status || !warnings || !list) { return; }
-    resumeSuggestionValues.clear();
-    warnings.replaceChildren();
-    list.replaceChildren();
-    var suggestions = Array.isArray(result.suggestions) ? result.suggestions : [];
-    var pathTotals = new Map();
-    var pathIndexes = new Map();
-    suggestions.forEach(function (suggestion) {
-      if (!suggestion || typeof suggestion.suggestion_id !== "string") { return; }
-      pathTotals.set(suggestion.field_path, (pathTotals.get(suggestion.field_path) || 0) + 1);
+  function repeatItemState(item) {
+    var state = {};
+    item.querySelectorAll("[data-field]").forEach(function (field) {
+      state[field.dataset.field] = field.type === "checkbox" ? field.checked : field.value;
     });
-    if (result.status !== "ready") {
-      status.textContent = label + " could not produce local suggestions (" +
-        String(result.reason_code || "unsupported_resume").replaceAll("_", " ") + ").";
-    } else if (!suggestions.length) {
-      status.textContent = label + " contained no safely supported profile suggestions.";
-    } else {
-      status.textContent = label + " produced " + suggestions.length +
-        " unapproved suggestion" + (suggestions.length === 1 ? "" : "s") + ".";
+    return JSON.stringify(state);
+  }
+
+  function markResumeDraftMutation(mutation, batchId, sourceLabel) {
+    if (!mutation || !batchId || !mutation.element) { return; }
+    var element = mutation.element;
+    if (element.dataset.resumeAutofillBatch === batchId) { return; }
+    element.dataset.resumeAutofillOriginalTitle = element.getAttribute("title") || "";
+    element.dataset.resumeAutofillOriginalDescribedby =
+      element.getAttribute("aria-describedby") || "";
+    element.classList.add("resume-derived-draft");
+    element.dataset.resumeAutofillBatch = batchId;
+    element.title = "Unsaved draft value from " + sourceLabel;
+    var descriptionId = "resume-autofill-field-description";
+    var describedBy = element.getAttribute("aria-describedby") || "";
+    if (!describedBy.split(/\s+/).includes(descriptionId)) {
+      element.setAttribute("aria-describedby", (describedBy + " " + descriptionId).trim());
     }
-    (Array.isArray(result.warnings) ? result.warnings : []).forEach(function (warning) {
-      appendSuggestionWarning(warnings, warning);
-    });
-    suggestions.forEach(function (suggestion) {
-      if (!suggestion || typeof suggestion.suggestion_id !== "string") { return; }
-      resumeSuggestionValues.set(suggestion.suggestion_id, suggestion);
-      var availability = suggestionAvailability(form, suggestion);
-      var card = document.createElement("article");
-      card.className = "bg-white border border-emerald-200 rounded-lg p-4";
-      var labelElement = document.createElement("label");
-      labelElement.className = "flex items-start gap-3";
-      var checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.className = "mt-1";
-      checkbox.dataset.resumeSuggestionId = suggestion.suggestion_id;
-      checkbox.disabled = !availability.available;
-      var pathIndex = (pathIndexes.get(suggestion.field_path) || 0) + 1;
-      pathIndexes.set(suggestion.field_path, pathIndex);
-      checkbox.setAttribute(
-        "aria-label",
-        "Use " + humanSuggestionPath(suggestion.field_path) + " suggestion " +
-        pathIndex + " of " + pathTotals.get(suggestion.field_path)
-      );
-      checkbox.addEventListener("change", updateSuggestionApplyState);
-      var content = document.createElement("span");
-      content.className = "min-w-0";
-      var title = document.createElement("span");
-      title.className = "block text-sm font-medium text-gray-900";
-      title.textContent = humanSuggestionPath(suggestion.field_path);
-      var value = document.createElement("span");
-      value.className = "block text-sm text-gray-700 mt-1 break-words";
-      value.textContent = suggestionSummary(suggestion.value);
-      var explanation = document.createElement("span");
-      explanation.className = "block text-xs text-gray-500 mt-1";
-      explanation.textContent = availability.reason + " · " +
-        String(suggestion.confidence || "review").replaceAll("_", " ") +
-        " confidence · unapproved";
-      content.append(title, value, explanation);
-      labelElement.append(checkbox, content);
-      card.appendChild(labelElement);
-      list.appendChild(card);
-    });
-    resumeSuggestionTrigger = trigger || document.activeElement;
-    panel.classList.remove("hidden");
-    updateSuggestionApplyState();
-    panel.scrollIntoView({behavior: "smooth", block: "start"});
-    panel.focus({preventScroll: true});
+    var badgeHost = element.matches("[data-repeat-item]") ?
+      element : element.closest("label");
+    if (badgeHost) {
+      var badge = document.createElement("span");
+      badge.id = "resume-source-" + window.crypto.randomUUID();
+      badge.className = "resume-source-badge";
+      badge.textContent = "From résumé";
+      element.dataset.resumeSourceBadgeId = badge.id;
+      if (element.matches("[data-repeat-item]")) {
+        element.insertBefore(badge, element.firstChild);
+      } else {
+        badgeHost.insertBefore(badge, element);
+      }
+    }
   }
 
-  function closeResumeSuggestions() {
-    resumeSuggestionValues.clear();
-    document.getElementById("resume-suggestions-list").replaceChildren();
-    document.getElementById("resume-suggestions").classList.add("hidden");
-    updateSuggestionApplyState();
-    var trigger = resumeSuggestionTrigger;
-    resumeSuggestionTrigger = null;
-    if (trigger && trigger.isConnected && !trigger.disabled) { trigger.focus(); }
+  function clearResumeDraftDecoration(element) {
+    if (!element) { return; }
+    var badgeId = element.dataset.resumeSourceBadgeId;
+    if (badgeId) {
+      var badge = document.getElementById(badgeId);
+      if (badge) { badge.remove(); }
+    }
+    if (element.hasAttribute("data-resume-autofill-original-describedby")) {
+      var originalDescribedBy = element.dataset.resumeAutofillOriginalDescribedby;
+      if (originalDescribedBy) {
+        element.setAttribute("aria-describedby", originalDescribedBy);
+      } else {
+        element.removeAttribute("aria-describedby");
+      }
+    }
+    if (element.hasAttribute("data-resume-autofill-original-title")) {
+      var originalTitle = element.dataset.resumeAutofillOriginalTitle;
+      if (originalTitle) {
+        element.setAttribute("title", originalTitle);
+      } else {
+        element.removeAttribute("title");
+      }
+    }
+    element.classList.remove("resume-derived-draft");
+    element.removeAttribute("data-resume-autofill-batch");
+    element.removeAttribute("data-resume-source-badge-id");
+    element.removeAttribute("data-resume-autofill-original-describedby");
+    element.removeAttribute("data-resume-autofill-original-title");
   }
 
-  function applyResumeSuggestion(form, suggestion) {
-    if (!suggestionAvailability(form, suggestion).available) { return false; }
+  function applyResumeSuggestion(form, suggestion, batchId, sourceLabel) {
+    if (!suggestionAvailability(form, suggestion).available) { return null; }
     var path = suggestion.field_path;
     if (simpleSuggestionFields.has(path)) {
-      form.elements.namedItem(path).value = suggestion.value;
-      return true;
+      var simpleField = form.elements.namedItem(path);
+      var simpleMutation = {
+        kind: "value",
+        field_path: path,
+        element: simpleField,
+        before: simpleField.value
+      };
+      simpleField.value = suggestion.value;
+      simpleMutation.after = simpleField.value;
+      markResumeDraftMutation(simpleMutation, batchId, sourceLabel);
+      return simpleMutation;
     }
     if (path === "skills") {
       var skillsField = form.elements.namedItem("skills");
+      var skillsMutation = {
+        kind: "value",
+        field_path: path,
+        element: skillsField,
+        before: skillsField.value
+      };
       var existing = lines(skillsField.value);
       var existingKeys = existing.map(normalizedSuggestionText);
       var proposedSkills = Array.isArray(suggestion.value) ? suggestion.value : [suggestion.value];
@@ -706,18 +767,28 @@
         }
       });
       skillsField.value = existing.join("\n");
-      return true;
+      skillsMutation.after = skillsField.value;
+      markResumeDraftMutation(skillsMutation, batchId, sourceLabel);
+      return skillsMutation;
     }
     if (path === "links.other") {
       var otherField = form.elements.namedItem("links.other");
+      var linkMutation = {
+        kind: "value",
+        field_path: path,
+        element: otherField,
+        before: otherField.value
+      };
       var line = suggestion.value.label + " | " + suggestion.value.url;
       otherField.value = otherField.value.trim() ? otherField.value.trim() + "\n" + line : line;
-      return true;
+      linkMutation.after = otherField.value;
+      markResumeDraftMutation(linkMutation, batchId, sourceLabel);
+      return linkMutation;
     }
     var contract = repeatSuggestionFields[path];
     var template = document.getElementById("profile-template-" + path);
     var list = document.querySelector('[data-repeat-list="' + path + '"]');
-    if (!contract || !template || !list) { return false; }
+    if (!contract || !template || !list) { return null; }
     list.appendChild(template.content.cloneNode(true));
     var item = list.lastElementChild;
     item.querySelectorAll("[data-field]").forEach(function (field) {
@@ -732,39 +803,244 @@
       }
     });
     if (path === "employment") { syncEmploymentCurrent(item); }
-    return true;
+    var generatedId = item.querySelector('[data-field="id"]');
+    if (generatedId && !generatedId.value) {
+      generatedId.value = window.crypto.randomUUID();
+    }
+    var repeatMutation = {
+      kind: "node",
+      field_path: path,
+      element: item,
+      parent: list,
+      before: null,
+      after: repeatItemState(item)
+    };
+    markResumeDraftMutation(repeatMutation, batchId, sourceLabel);
+    return repeatMutation;
   }
 
-  function applySelectedResumeSuggestions(form) {
-    var selected = Array.from(document.querySelectorAll(
-      '#resume-suggestions-list input[data-resume-suggestion-id]:checked:not(:disabled)'
-    ));
-    var applied = 0;
+  function safeReason(value) {
+    return String(value || "").replaceAll("_", " ");
+  }
+
+  function showResumeAutofillSummary(
+    label, result, applied, skipped, operation, appliedGroups
+  ) {
+    var panel = document.getElementById("resume-autofill-summary");
+    var title = document.getElementById("resume-autofill-title");
+    var status = document.getElementById("resume-autofill-status");
+    var detail = document.getElementById("resume-autofill-detail");
+    var undo = document.getElementById("resume-autofill-undo");
+    if (!panel || !title || !status || !detail || !undo) { return; }
+    if (result.status !== "ready") {
+      title.textContent = operation === "import" ?
+        "Résumé saved, profile unchanged" : "Résumé could not be read";
+      status.textContent = operation === "import" ?
+        label + " was imported, but no profile fields were filled (" +
+          safeReason(result.reason_code || "unsupported resume") + ")." :
+        "No profile fields were filled from " + label + " (" +
+          safeReason(result.reason_code || "unsupported resume") + ").";
+    } else if (applied) {
+      title.textContent = "Résumé filled this draft";
+      status.textContent = appliedGroups + " profile area" +
+        (appliedGroups === 1 ? " was" : "s were") + " filled from " + label + ".";
+    } else {
+      title.textContent = "No new résumé fields to add";
+      status.textContent = label + " had no clear new values for the empty profile fields.";
+    }
+    var details = [];
+    if (skipped) {
+      details.push(skipped + " résumé item" + (skipped === 1 ? " was" : "s were") +
+        " left unchanged because " + (skipped === 1 ? "it was" : "they were") +
+        " already filled, repeated, unclear, or outside a profile limit");
+    }
+    (Array.isArray(result.warnings) ? result.warnings : []).forEach(function (warning) {
+      details.push(safeReason(warning));
+    });
+    detail.textContent = details.length ? details.join(" · ") : applied ?
+      "Nothing is saved until you choose Review changes and then Approve & save profile." :
+      "Your current profile draft was not changed.";
+    undo.disabled = !resumeAutofillBatch || !resumeAutofillBatch.mutations.length;
+    panel.classList.remove("hidden");
+    if (result.status !== "ready") { panel.focus({preventScroll: true}); }
+  }
+
+  function hideResumeAutofillSummary() {
+    var panel = document.getElementById("resume-autofill-summary");
+    if (panel) { panel.classList.add("hidden"); }
+  }
+
+  function clearResumeDraftMarks() {
+    document.querySelectorAll("[data-resume-autofill-batch]").forEach(function (element) {
+      clearResumeDraftDecoration(element);
+    });
+  }
+
+  function automaticSuggestionCandidates(suggestions) {
+    var scalarGroups = new Map();
+    var candidates = [];
     var skipped = 0;
-    selected.forEach(function (checkbox) {
-      var suggestion = resumeSuggestionValues.get(checkbox.dataset.resumeSuggestionId);
-      if (suggestion && applyResumeSuggestion(form, suggestion)) {
-        applied += 1;
-        checkbox.checked = false;
-        checkbox.disabled = true;
-        var explanation = checkbox.closest("article").querySelector(".text-gray-500");
-        if (explanation) { explanation.textContent = "Applied to this unsaved profile · approval required"; }
-      } else {
+    suggestions.forEach(function (suggestion) {
+      if (!suggestion || typeof suggestion.suggestion_id !== "string") {
         skipped += 1;
-        checkbox.checked = false;
-        checkbox.disabled = true;
+        return;
+      }
+      if (simpleSuggestionFields.has(suggestion.field_path)) {
+        if (!scalarGroups.has(suggestion.field_path)) {
+          scalarGroups.set(suggestion.field_path, []);
+        }
+        scalarGroups.get(suggestion.field_path).push(suggestion);
+      } else {
+        candidates.push(suggestion);
       }
     });
+    scalarGroups.forEach(function (values) {
+      if (values.length === 1) {
+        candidates.push(values[0]);
+      } else {
+        skipped += values.length;
+      }
+    });
+    return {candidates: candidates, skipped: skipped};
+  }
+
+  function beginResumeAutofillOperation() {
+    // Keep the current batch marked and undoable until a newer extraction has
+    // at least one safe value to apply. A failed or no-op read must not erase
+    // the provenance and undo boundary of the last successful fill.
+    var generation = ++resumeAutofillGeneration;
+    hidePendingReview(
+      "Résumé extraction started. Review the current draft again after it finishes."
+    );
+    return generation;
+  }
+
+  async function autofillResumeDraft(form, version, sourceLabel, operation, generation) {
+    var operationGeneration = generation || beginResumeAutofillOperation();
+    if (operationGeneration !== resumeAutofillGeneration) {
+      return {result: null, applied: 0, skipped: 0, stale: true};
+    }
+    var result = await api(
+      "/api/application-documents/" + encodeURIComponent(version.document_id) +
+      "/versions/" + encodeURIComponent(version.id) + "/profile-suggestions",
+      {method: "POST"}
+    );
+    if (operationGeneration !== resumeAutofillGeneration) {
+      return {result: result, applied: 0, skipped: 0, stale: true};
+    }
+    var suggestions = result.status === "ready" && Array.isArray(result.suggestions) ?
+      result.suggestions : [];
+    var selection = automaticSuggestionCandidates(suggestions);
+    var applied = 0;
+    var skipped = selection.skipped;
+    var applicable = selection.candidates.filter(function (suggestion) {
+      return suggestionAvailability(form, suggestion).available;
+    });
+    var previousBatch = resumeAutofillBatch;
+    var batch = {
+      id: window.crypto.randomUUID(),
+      mutations: [],
+      source: sourceLabel,
+      editedElements: new Set()
+    };
+    if (applicable.length) {
+      if (previousBatch) {
+        clearResumeDraftMarks();
+        resumeAutofillBatch = null;
+      }
+      hideResumeAutofillSummary();
+      selection.candidates.forEach(function (suggestion) {
+        var mutation = applyResumeSuggestion(
+          form, suggestion, batch.id, sourceLabel
+        );
+        if (mutation) {
+          batch.mutations.push(mutation);
+          applied += 1;
+        } else {
+          skipped += 1;
+        }
+      });
+    } else {
+      skipped += selection.candidates.length;
+    }
     if (applied) {
-      hidePendingReview("Résumé suggestions changed the form. Review the updated values before saving.");
+      resumeAutofillBatch = batch;
+      hidePendingReview(
+        "Résumé values changed the form. Review the updated draft before saving."
+      );
       refreshDirtyState(form);
     }
-    updateSuggestionApplyState();
+    var appliedGroups = new Set(batch.mutations.map(function (mutation) {
+      return mutation.field_path;
+    })).size;
+    if (applied || !previousBatch) {
+      showResumeAutofillSummary(
+        sourceLabel, result, applied, skipped, operation || "refill", appliedGroups
+      );
+    }
+    return {
+      result: result,
+      applied: applied,
+      applied_groups: appliedGroups,
+      skipped: skipped,
+      stale: false
+    };
+  }
+
+  function clearResumeDraftMarkForEdit(target) {
+    if (!target || !target.closest) { return; }
+    var marked = target.closest("[data-resume-autofill-batch]");
+    if (!marked) { return; }
+    if (
+      resumeAutofillBatch &&
+      marked.dataset.resumeAutofillBatch === resumeAutofillBatch.id
+    ) {
+      resumeAutofillBatch.editedElements.add(marked);
+    }
+    clearResumeDraftDecoration(marked);
+  }
+
+  function undoResumeAutofill(form) {
+    var batch = resumeAutofillBatch;
+    if (!batch) { return; }
+    var restored = 0;
+    var preservedElements = new Set();
+    batch.mutations.slice().reverse().forEach(function (mutation) {
+      if (!mutation.element || !mutation.element.isConnected) { return; }
+      if (batch.editedElements.has(mutation.element)) {
+        preservedElements.add(mutation.element);
+        return;
+      }
+      if (mutation.kind === "value") {
+        if (mutation.element.value !== mutation.after) {
+          preservedElements.add(mutation.element);
+          return;
+        }
+        mutation.element.value = mutation.before;
+        restored += 1;
+        return;
+      }
+      if (mutation.kind === "node") {
+        if (repeatItemState(mutation.element) !== mutation.after) {
+          preservedElements.add(mutation.element);
+          return;
+        }
+        mutation.element.remove();
+        restored += 1;
+      }
+    });
+    clearResumeDraftMarks();
+    resumeAutofillBatch = null;
+    hideResumeAutofillSummary();
+    hidePendingReview();
+    refreshDirtyState(form);
+    var preserved = preservedElements.size;
     feedback(
-      applied + " résumé suggestion" + (applied === 1 ? "" : "s") +
-      " applied to the unsaved profile" +
-      (skipped ? "; " + skipped + " skipped because the form changed" : "") + ".",
-      skipped && !applied ? "error" : "info"
+      restored + " unchanged résumé addition" + (restored === 1 ? " was" : "s were") +
+      " removed" + (preserved ? "; " + preserved + " manually edited value" +
+      (preserved === 1 ? " was" : "s were") + " preserved" : "") + ".",
+      "info",
+      true
     );
   }
 
@@ -777,22 +1053,47 @@
         var submit = versionForm.querySelector("button[type=submit]");
         var fileInput = versionForm.elements.namedItem("file");
         if (!fileInput || !fileInput.files || !fileInput.files[0]) { return; }
+        var resumeGeneration = versionForm.dataset.documentKind === "resume" ?
+          beginResumeAutofillOperation() : null;
         submit.disabled = true;
+        var version;
         try {
           var upload = new FormData();
           upload.append("file", fileInput.files[0]);
-          await api("/api/application-documents/" +
+          version = await api("/api/application-documents/" +
             encodeURIComponent(versionForm.dataset.documentId) + "/versions", {
               method: "POST", body: upload
             });
-          await refreshAfterDocumentMutation(
-            form,
-            "Document version imported. Your unsaved profile and review are unchanged."
-          );
         } catch (error) {
           submit.disabled = false;
           feedback(error.message, "error");
+          return;
         }
+        var successMessage = "Document version imported. Your unsaved profile values were preserved.";
+        if (version.kind === "resume") {
+          var sourceLabel = (version.label || "Résumé") + " · v" + version.version_number;
+          try {
+            var outcome = await autofillResumeDraft(
+              form, version, sourceLabel, "import", resumeGeneration
+            );
+            if (outcome.stale) {
+              successMessage = "Résumé version imported; its draft extraction was superseded and left the current draft unchanged.";
+            } else if (outcome.result.status !== "ready") {
+              successMessage = "Résumé version imported, but local extraction stopped safely (" +
+                safeReason(outcome.result.reason_code || "unsupported resume") + ").";
+            } else {
+              successMessage = outcome.applied ?
+                "Résumé version imported and empty profile fields were added to the unsaved draft." :
+                "Résumé version imported; no existing profile value was replaced.";
+            }
+          } catch (error) {
+            successMessage = "Résumé version imported, but local draft extraction failed safely: " + error.message;
+          }
+        }
+        await refreshAfterDocumentMutation(form, successMessage, function () {
+          versionForm.reset();
+          submit.disabled = false;
+        });
       });
     });
 
@@ -814,21 +1115,28 @@
       });
     });
 
-    root.querySelectorAll("[data-resume-suggestions]").forEach(function (button) {
+    root.querySelectorAll("[data-resume-autofill]").forEach(function (button) {
       if (button.dataset.jobifyBound === "true") { return; }
       button.dataset.jobifyBound = "true";
       button.addEventListener("click", async function () {
         button.disabled = true;
         try {
-          var result = await api(
-            "/api/application-documents/" + encodeURIComponent(button.dataset.documentId) +
-            "/versions/" + encodeURIComponent(button.dataset.documentVersionId) +
-            "/profile-suggestions",
-            {method: "POST"}
-          );
-          feedback("Local résumé suggestions are ready for review. Nothing was applied.", "info");
-          showResumeSuggestions(
-            result, button.dataset.documentVersionLabel || "Selected résumé", form, button
+          var outcome = await autofillResumeDraft(form, {
+            document_id: button.dataset.documentId,
+            id: button.dataset.documentVersionId
+          }, button.dataset.documentVersionLabel || "Selected résumé", "refill");
+          feedback(
+            outcome.stale ?
+              "This résumé operation was superseded; the current draft was left unchanged." :
+            outcome.result.status !== "ready" ?
+              "Local résumé extraction stopped safely (" +
+                safeReason(outcome.result.reason_code || "unsupported resume") + ")." :
+            outcome.applied ?
+              outcome.applied_groups + " profile area" +
+                (outcome.applied_groups === 1 ? " was" : "s were") +
+                " filled from the résumé." :
+              "The résumé had no new unambiguous values for the current draft.",
+            "info"
           );
         } catch (error) {
           feedback(error.message, "error");
@@ -848,6 +1156,7 @@
       renderEditorState();
       document.querySelectorAll("[data-add-repeat]").forEach(function (button) {
         button.addEventListener("click", function () {
+          if (profileSaveInFlight) { return; }
           var name = button.dataset.addRepeat;
           var template = document.getElementById("profile-template-" + name);
           var list = document.querySelector('[data-repeat-list="' + name + '"]');
@@ -862,6 +1171,7 @@
         });
       });
       form.addEventListener("click", function (event) {
+        if (profileSaveInFlight) { return; }
         var remove = event.target.closest("[data-remove-repeat]");
         if (!remove) { return; }
         var item = remove.closest("[data-repeat-item]");
@@ -872,6 +1182,8 @@
         }
       });
       var onFormChange = function (event) {
+        if (profileSaveInFlight) { return; }
+        clearResumeDraftMarkForEdit(event.target);
         if (event.target.matches('[data-field="current"]')) {
           syncEmploymentCurrent(event.target.closest("[data-repeat-item]"));
         }
@@ -880,19 +1192,31 @@
       };
       form.addEventListener("input", onFormChange);
       form.addEventListener("change", onFormChange);
-      form.addEventListener("reset", function () {
+      form.addEventListener("reset", function (event) {
+        if (profileSaveInFlight) {
+          event.preventDefault();
+          return;
+        }
+        resumeAutofillGeneration += 1;
+        resumeAutofillBatch = null;
+        hideResumeAutofillSummary();
+        clearResumeDraftMarks();
+        hidePendingReview();
         window.setTimeout(function () {
           restoreInitialRepeatSections(form);
           syncAllEmploymentCurrent(form);
-          hidePendingReview();
           refreshDirtyState(form);
           feedback("Unsaved profile changes were reset to the loaded revision.", "info");
         }, 0);
       });
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
+        if (profileSaveInFlight || activeProfileValidation !== null) { return; }
+        var validationGeneration = ++profileReviewGeneration;
+        setReviewValidationBusy(form, validationGeneration);
         try {
           var payload = payloadFrom(form);
+          var submittedDraft = JSON.stringify(payload);
           var validated = await api("/api/application-profile/revisions/validate", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
@@ -901,28 +1225,55 @@
               sensitive_facts: payload.sensitive_facts
             })
           });
+          var currentDraft;
+          try {
+            currentDraft = JSON.stringify(payloadFrom(form));
+          } catch (_error) {
+            currentDraft = null;
+          }
+          if (validationGeneration !== profileReviewGeneration) {
+            if (!pendingRevision) {
+              feedback(
+                currentDraft !== submittedDraft ?
+                  "The profile changed while validation was running. Review the current draft again." :
+                  "Another profile or résumé action superseded this validation. Review the current draft again.",
+                "info"
+              );
+            }
+            return;
+          }
+          if (currentDraft !== submittedDraft) {
+            hidePendingReview();
+            feedback(
+              "The profile changed while validation was running. Review the current draft again.",
+              "info"
+            );
+            return;
+          }
           showReview(payload, validated);
-          feedback("Validation passed. Review the exact revision before saving.", "info");
+          feedback("Your profile changes are ready to review.", "info");
         } catch (error) {
+          if (validationGeneration !== profileReviewGeneration) { return; }
           feedback(error.message, "error");
+        } finally {
+          finishReviewValidation(form, validationGeneration);
         }
       });
     }
 
-    var approval = document.getElementById("profile-review-approved");
     var confirm = document.getElementById("profile-confirm-save");
-    if (approval && confirm) {
-      approval.addEventListener("change", function () {
-        confirm.disabled = !approval.checked;
-      });
+    if (confirm) {
       confirm.addEventListener("click", async function () {
-        if (!pendingRevision || !approval.checked) { return; }
+        if (!pendingRevision || profileSaveInFlight) { return; }
+        var reviewedRevision = pendingRevision;
         confirm.disabled = true;
+        setProfileSaving(true);
+        feedback("Saving the approved profile…", "info", true, true);
         try {
           await api("/api/application-profile/revisions", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(Object.assign({}, pendingRevision, {
+            body: JSON.stringify(Object.assign({}, reviewedRevision, {
               expected_state_revision: Number(form.dataset.stateRevision || "0")
             }))
           });
@@ -931,8 +1282,14 @@
           renderEditorState();
           window.location.reload();
         } catch (error) {
-          confirm.disabled = false;
+          setProfileSaving(false);
+          confirm.disabled = !pendingRevision;
           feedback(error.message, "error");
+          var review = document.getElementById("profile-review");
+          if (review) {
+            review.scrollIntoView({block: "start"});
+            review.focus({preventScroll: true});
+          }
         }
       });
     }
@@ -940,9 +1297,8 @@
     var cancel = document.getElementById("profile-cancel-review");
     if (cancel) {
       cancel.addEventListener("click", function () {
-        pendingRevision = null;
-        document.getElementById("profile-review").classList.add("hidden");
-        renderEditorState();
+        if (profileSaveInFlight) { return; }
+        hidePendingReview();
         form.querySelector("input, select, textarea").focus();
       });
     }
@@ -973,6 +1329,8 @@
       documentForm.addEventListener("submit", async function (event) {
         event.preventDefault();
         var submit = documentForm.querySelector("button[type=submit]");
+        var kind = text(documentForm, "kind");
+        var resumeGeneration = kind === "resume" ? beginResumeAutofillOperation() : null;
         submit.disabled = true;
         var created;
         try {
@@ -980,7 +1338,7 @@
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({
-              kind: text(documentForm, "kind"),
+              kind: kind,
               label: text(documentForm, "label")
             })
           });
@@ -989,10 +1347,11 @@
           feedback(error.message, "error");
           return;
         }
+        var version;
         try {
           var upload = new FormData();
           upload.append("file", documentForm.elements.namedItem("file").files[0]);
-          await api("/api/application-documents/" + encodeURIComponent(created.id) + "/versions", {
+          version = await api("/api/application-documents/" + encodeURIComponent(created.id) + "/versions", {
             method: "POST", body: upload
           });
         } catch (error) {
@@ -1006,9 +1365,31 @@
           );
           return;
         }
+        var successMessage = "Document imported. Your unsaved profile values were preserved.";
+        if (version.kind === "resume") {
+          var sourceLabel = (version.label || text(documentForm, "label") || "Résumé") +
+            " · v" + version.version_number;
+          try {
+            var outcome = await autofillResumeDraft(
+              form, version, sourceLabel, "import", resumeGeneration
+            );
+            if (outcome.stale) {
+              successMessage = "Résumé imported; its draft extraction was superseded and left the current draft unchanged.";
+            } else if (outcome.result.status !== "ready") {
+              successMessage = "Résumé imported, but local extraction stopped safely (" +
+                safeReason(outcome.result.reason_code || "unsupported resume") + ").";
+            } else {
+              successMessage = outcome.applied ?
+                "Résumé imported and safe empty profile fields were added to the unsaved draft." :
+                "Résumé imported; no existing profile value was replaced.";
+            }
+          } catch (error) {
+            successMessage = "Résumé imported, but local draft extraction failed safely: " + error.message;
+          }
+        }
         await refreshAfterDocumentMutation(
           form,
-          "Document imported. Your unsaved profile and review are unchanged.",
+          successMessage,
           function () {
             documentForm.reset();
             submit.disabled = false;
@@ -1020,15 +1401,11 @@
     var documentList = document.getElementById("application-document-list");
     if (documentList && form) { bindDocumentListControls(documentList, form); }
 
-    var suggestionsApply = document.getElementById("resume-suggestions-apply");
-    if (suggestionsApply && form) {
-      suggestionsApply.addEventListener("click", function () {
-        applySelectedResumeSuggestions(form);
+    var autofillUndo = document.getElementById("resume-autofill-undo");
+    if (autofillUndo && form) {
+      autofillUndo.addEventListener("click", function () {
+        undoResumeAutofill(form);
       });
-    }
-    var suggestionsClose = document.getElementById("resume-suggestions-close");
-    if (suggestionsClose) {
-      suggestionsClose.addEventListener("click", closeResumeSuggestions);
     }
 
     var documentRefreshRetry = document.getElementById("document-refresh-retry");

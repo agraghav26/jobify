@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import sqlite3
+import stat
 import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -20,6 +21,54 @@ from core.migrations import latest_schema_version, migrate
 
 
 logger = get_logger(__name__)
+
+
+def _secure_sqlite_sidecar(sidecar: Path) -> None:
+    """Tighten one transient SQLite sidecar without racing its removal."""
+    try:
+        metadata = sidecar.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(metadata.st_mode):
+        raise RuntimeError(f"SQLite sidecar is not a regular file: {sidecar}")
+
+    common_flags = getattr(os, "O_CLOEXEC", 0)
+    common_flags |= getattr(os, "O_NOFOLLOW", 0)
+    common_flags |= getattr(os, "O_NONBLOCK", 0)
+    descriptor = None
+    permission_error = None
+    for access_mode in (os.O_RDONLY, os.O_WRONLY):
+        try:
+            descriptor = os.open(sidecar, access_mode | common_flags)
+            break
+        except FileNotFoundError:
+            # WAL and shared-memory files disappear when SQLite closes the final
+            # connection. Their removal between lstat() and open() is expected.
+            return
+        except PermissionError as error:
+            # Either owner-read or owner-write access is sufficient to obtain a
+            # stable descriptor and repair an overly restrictive sidecar mode.
+            permission_error = error
+        except OSError as error:
+            try:
+                current = sidecar.lstat()
+            except FileNotFoundError:
+                return
+            if not stat.S_ISREG(current.st_mode):
+                raise RuntimeError(
+                    f"SQLite sidecar is not a regular file: {sidecar}"
+                ) from error
+            raise
+    if descriptor is None:
+        if permission_error is not None:
+            raise permission_error
+        raise RuntimeError(f"SQLite sidecar could not be secured: {sidecar}")
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise RuntimeError(f"SQLite sidecar is not a regular file: {sidecar}")
+        os.fchmod(descriptor, 0o600)
+    finally:
+        os.close(descriptor)
 
 
 def secure_private_directory(path: str | Path) -> Path:
@@ -63,10 +112,7 @@ def secure_sqlite_files(
         database.chmod(0o600)
     for suffix in ("-wal", "-shm", "-journal"):
         sidecar = Path(str(database) + suffix)
-        if sidecar.exists():
-            if not sidecar.is_file():
-                raise RuntimeError(f"SQLite sidecar is not a regular file: {sidecar}")
-            sidecar.chmod(0o600)
+        _secure_sqlite_sidecar(sidecar)
     return database
 
 
