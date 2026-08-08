@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Jobify Reviewed Autofill",
   "description": "Preview and fill approved Jobify profile facts on supported application forms. Jobify never submits.",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "minimum_chrome_version": "116",
   "permissions": [
     "activeTab",

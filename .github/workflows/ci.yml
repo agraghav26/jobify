@@ -35,7 +35,7 @@ jobs:
         run: |
           npm run extension:check
           python tools/package_extension.py
-          sha256sum extension/artifacts/jobify-reviewed-autofill-0.5.5.zip > /tmp/jobify-extension.sha256
+          sha256sum extension/artifacts/jobify-reviewed-autofill-0.5.6.zip > /tmp/jobify-extension.sha256
           npm run extension:build
           python tools/package_extension.py
           sha256sum --check /tmp/jobify-extension.sha256
@@ -55,6 +55,6 @@ jobs:
         if: matrix.python-version == '3.13'
         uses: actions/upload-artifact@v4
         with:
-          name: jobify-reviewed-autofill-0.5.5
-          path: extension/artifacts/jobify-reviewed-autofill-0.5.5.zip
+          name: jobify-reviewed-autofill-0.5.6
+          path: extension/artifacts/jobify-reviewed-autofill-0.5.6.zip
           if-no-files-found: error

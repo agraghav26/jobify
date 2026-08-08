@@ -67,3 +67,50 @@ test("unknown adapter roots fail closed", async () => {
     );
   });
 });
+
+test("Greenhouse inventory distinguishes split-phone fields and country-scoped declarations", async () => {
+  const html = await fixture("greenhouse_country_phone.html");
+  const url = "https://job-boards.greenhouse.io/sample-board/jobs/987654";
+  await withDom(html, url, async () => {
+    const target = parseApplicationTarget(url)!;
+    const first = await inventoryDocument({ document, locationUrl: url, target, sessionSalt: salt });
+    const byElementId = (id: string) => first.inventory.fields.find(
+      (field) => first.fields.get(field.fieldId)?.id === id,
+    );
+    assert.equal(byElementId("dial-code")?.semanticKey, "phone_country");
+    assert.equal(byElementId("national-phone")?.semanticKey, "phone_national_number");
+    assert.equal(byElementId("ambiguous-code")?.semanticKey?.startsWith("screening:"), true);
+    assert.equal(byElementId("india-authorization")?.semanticKey, "work_authorization:IN");
+    assert.equal(byElementId("canada-sponsorship")?.semanticKey, "sponsorship:CA");
+    assert.equal(byElementId("unrecognized-authorization")?.semanticKey, "work_authorization");
+    assert.equal(byElementId("ordinary-question")?.semanticKey?.startsWith("screening:"), true);
+
+    const repeat = await inventoryDocument({ document, locationUrl: url, target, sessionSalt: salt });
+    assert.equal(repeat.inventory.formFingerprint, first.inventory.formFingerprint);
+    document.querySelector("#dial-code")!.removeAttribute("autocomplete");
+    const changed = await inventoryDocument({ document, locationUrl: url, target, sessionSalt: salt });
+    assert.notEqual(changed.inventory.formFingerprint, first.inventory.formFingerprint);
+    const changedDialCode = changed.inventory.fields.find(
+      (field) => changed.fields.get(field.fieldId)?.id === "dial-code",
+    );
+    assert.equal(changedDialCode?.semanticKey?.startsWith("screening:"), true);
+  });
+});
+
+test("Lever inventory recognizes explicit labels without broad country-code guessing", async () => {
+  const html = await fixture("lever_country_phone.html");
+  const url = "https://jobs.lever.co/sample-board/123e4567-e89b-42d3-a456-426614174000/apply";
+  await withDom(html, url, async () => {
+    const snapshot = await inventoryDocument({
+      document, locationUrl: url, target: parseApplicationTarget(url)!, sessionSalt: salt,
+    });
+    const semantics = snapshot.inventory.fields.map((field) => field.semanticKey);
+    assert.equal(snapshot.inventory.adapter, "lever_v1");
+    assert.equal(semantics.includes("phone_country"), true);
+    assert.equal(semantics.includes("phone_national_number"), true);
+    assert.equal(semantics.includes("work_authorization:US"), true);
+    assert.equal(semantics.includes("sponsorship:GB"), true);
+    assert.equal(semantics.includes("work_authorization"), true);
+    assert.deepEqual(snapshot.inventory.structuralControls, []);
+  });
+});

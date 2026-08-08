@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 
 from core.ats_contracts import ATSContractError, normalize_board_id
 
+from .countries import COUNTRY_CODES, normalize_country_code
 from .contracts import (
     AutofillConflictError,
     AutofillNotFoundError,
@@ -35,15 +36,18 @@ _SECTION_KEYS = {
     "identity": frozenset({"first_name", "middle_name", "last_name", "preferred_name"}),
     "contact": frozenset({
         "email", "phone", "address_line1", "address_line2", "city", "region",
-        "postal_code", "country",
+        "postal_code", "country", "phone_country",
     }),
     "links": frozenset({"linkedin", "github", "portfolio", "other"}),
     "eligibility": frozenset({
-        "work_authorized", "sponsorship_required", "relocation", "travel",
+        "work_authorized", "sponsorship_required", "relocation", "travel", "countries",
     }),
     "availability": frozenset({"available_from", "notice_period"}),
     "compensation": frozenset({"currency", "period", "minimum", "maximum"}),
 }
+_ELIGIBILITY_COUNTRY_KEYS = frozenset({
+    "country", "work_authorized", "sponsorship_required",
+})
 _EMPLOYMENT_KEYS = frozenset({
     "id", "employer", "title", "location", "start_date", "end_date", "current",
 })
@@ -114,6 +118,74 @@ def _normalize_object(value: object, allowed: frozenset[str], section: str) -> d
         key: _simple_value(mapping[key], field=f"{section}.{key}")
         for key in sorted(mapping)
     }
+
+
+def _country_code(value: object, *, field: str) -> str:
+    cleaned = _text(value, field=field, maximum=2, required=True)
+    try:
+        return normalize_country_code(cleaned)
+    except ValueError as exc:
+        raise AutofillValidationError(
+            f"{field} must be a recognized ISO alpha-2 code"
+        ) from exc
+
+
+def _normalize_eligibility(value: object) -> dict[str, Any]:
+    mapping = bounded_mapping(value, name="eligibility", max_bytes=16384)
+    unknown = set(mapping) - _SECTION_KEYS["eligibility"]
+    if unknown:
+        raise AutofillValidationError(
+            f"Unsupported eligibility fields: {', '.join(sorted(unknown))}"
+        )
+
+    result: dict[str, Any] = {}
+    for key in sorted(set(mapping) - {"countries"}):
+        field = f"eligibility.{key}"
+        field_value = mapping[key]
+        if field_value is not None and not isinstance(field_value, bool):
+            raise AutofillValidationError(f"{field} must be boolean")
+        result[key] = field_value
+
+    if "countries" not in mapping:
+        return result
+    raw_countries = mapping["countries"]
+    if not isinstance(raw_countries, list) or len(raw_countries) > len(COUNTRY_CODES):
+        raise AutofillValidationError(
+            "eligibility.countries must be a list of at most "
+            f"{len(COUNTRY_CODES)} entries"
+        )
+    countries: list[dict[str, Any]] = []
+    seen_codes: set[str] = set()
+    for index, raw in enumerate(raw_countries):
+        field = f"eligibility.countries[{index}]"
+        row = bounded_mapping(raw, name=field, max_bytes=1024)
+        unknown_row_keys = set(row) - _ELIGIBILITY_COUNTRY_KEYS
+        if unknown_row_keys:
+            raise AutofillValidationError(
+                f"Unsupported {field} fields: {', '.join(sorted(unknown_row_keys))}"
+            )
+        code = _country_code(row.get("country"), field=f"{field}.country")
+        if code in seen_codes:
+            raise AutofillValidationError(
+                f"Duplicate eligibility country: {code}"
+            )
+        seen_codes.add(code)
+        normalized_row: dict[str, Any] = {"country": code}
+        has_declaration = False
+        for key in ("work_authorized", "sponsorship_required"):
+            if key not in row:
+                continue
+            if not isinstance(row[key], bool):
+                raise AutofillValidationError(f"{field}.{key} must be boolean")
+            normalized_row[key] = row[key]
+            has_declaration = True
+        if not has_declaration:
+            raise AutofillValidationError(
+                f"{field} must include work_authorized or sponsorship_required"
+            )
+        countries.append(normalized_row)
+    result["countries"] = sorted(countries, key=lambda row: row["country"])
+    return result
 
 
 def _normalize_date(value: object, field: str) -> str | None:
@@ -260,10 +332,17 @@ def _validate_special_fields(facts: dict[str, Any]) -> None:
     if contact.get("phone") and not _PHONE_RE.fullmatch(contact["phone"]):
         raise AutofillValidationError("contact.phone must use E.164 format")
     if contact.get("country"):
-        country = contact["country"].upper()
-        if not re.fullmatch(r"[A-Z]{2}", country):
-            raise AutofillValidationError("contact.country must be an ISO alpha-2 code")
-        contact["country"] = country
+        contact["country"] = _country_code(
+            contact["country"], field="contact.country"
+        )
+    if contact.get("phone_country"):
+        contact["phone_country"] = _country_code(
+            contact["phone_country"], field="contact.phone_country"
+        )
+        if not contact.get("phone"):
+            raise AutofillValidationError(
+                "contact.phone_country requires an E.164 contact.phone"
+            )
     for key, url in facts.get("links", {}).items():
         values = [item["url"] for item in url] if key == "other" else [url]
         for item in values:
@@ -272,10 +351,6 @@ def _validate_special_fields(facts: dict[str, Any]) -> None:
             parsed = urlsplit(item)
             if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
                 raise AutofillValidationError(f"links.{key} must be a public HTTPS URL")
-    eligibility = facts.get("eligibility", {})
-    for key, value in eligibility.items():
-        if value is not None and not isinstance(value, bool):
-            raise AutofillValidationError(f"eligibility.{key} must be boolean")
     availability = facts.get("availability", {})
     if availability.get("available_from") is not None:
         availability["available_from"] = _normalize_date(
@@ -315,7 +390,9 @@ def validate_profile_payload(
     for section in sorted(mapping):
         value = mapping[section]
         if section in _SECTION_KEYS:
-            if section == "links":
+            if section == "eligibility":
+                normalized[section] = _normalize_eligibility(value)
+            elif section == "links":
                 section_value = bounded_mapping(value, name=section, max_bytes=16384)
                 unknown_keys = set(section_value) - _SECTION_KEYS[section]
                 if unknown_keys:
@@ -578,6 +655,7 @@ def get_job_application_selection(conn: sqlite3.Connection, job_id: int) -> dict
     return {
         "job_id": job_id,
         "profile_revision_id": active["id"] if active else None,
+        "application_country": None,
         "resume_document_version_id": defaults.get("resume"),
         "cover_letter_document_version_id": defaults.get("cover_letter"),
         "revision": 0,
@@ -590,6 +668,7 @@ def set_job_application_selection(
     job_id: int,
     *,
     profile_revision_id: str,
+    application_country: str | None = None,
     resume_document_version_id: str | None = None,
     cover_letter_document_version_id: str | None = None,
     expected_revision: int,
@@ -602,6 +681,13 @@ def set_job_application_selection(
         "SELECT 1 FROM application_profile_revisions WHERE id=?", (profile_revision_id,)
     ).fetchone() is None:
         raise AutofillNotFoundError("Profile revision not found")
+    if application_country is not None:
+        try:
+            application_country = normalize_country_code(application_country)
+        except ValueError as exc:
+            raise AutofillValidationError(
+                "Application country must be a recognized ISO alpha-2 code"
+            ) from exc
     resume = _validate_document_default(conn, "resume", resume_document_version_id) if resume_document_version_id else None
     cover = _validate_document_default(conn, "cover_letter", cover_letter_document_version_id) if cover_letter_document_version_id else None
     timestamp = utc_iso(now)
@@ -615,18 +701,26 @@ def set_job_application_selection(
         if current:
             conn.execute(
                 """UPDATE job_application_selections SET
-                       profile_revision_id=?, resume_document_version_id=?,
+                       profile_revision_id=?, application_country=?,
+                       resume_document_version_id=?,
                        cover_letter_document_version_id=?, revision=revision+1, updated_at=?
                    WHERE job_id=?""",
-                (profile_revision_id, resume, cover, timestamp, job_id),
+                (
+                    profile_revision_id, application_country, resume, cover,
+                    timestamp, job_id,
+                ),
             )
         else:
             conn.execute(
                 """INSERT INTO job_application_selections(
                        job_id, profile_revision_id, resume_document_version_id,
-                       cover_letter_document_version_id, revision, created_at, updated_at
-                   ) VALUES (?, ?, ?, ?, 1, ?, ?)""",
-                (job_id, profile_revision_id, resume, cover, timestamp, timestamp),
+                       cover_letter_document_version_id, application_country,
+                       revision, created_at, updated_at
+                   ) VALUES (?, ?, ?, ?, ?, 1, ?, ?)""",
+                (
+                    job_id, profile_revision_id, resume, cover,
+                    application_country, timestamp, timestamp,
+                ),
             )
     return row_dict(conn.execute(
         "SELECT * FROM job_application_selections WHERE job_id=?", (job_id,)

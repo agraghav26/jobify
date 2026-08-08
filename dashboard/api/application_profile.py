@@ -67,6 +67,7 @@ class CreateDocument(StrictRequest):
 
 class JobApplicationSelection(StrictRequest):
     profile_revision_id: str = Field(min_length=1, max_length=100)
+    application_country: str | None = Field(default=None, min_length=2, max_length=2)
     resume_document_version_id: str | None = Field(default=None, max_length=100)
     cover_letter_document_version_id: str | None = Field(default=None, max_length=100)
     expected_revision: int = Field(ge=0)
@@ -319,10 +320,16 @@ def update_job_application_selection(
     conn: sqlite3.Connection = Depends(get_db),
 ):
     try:
+        application_country = body.application_country
+        if "application_country" not in body.model_fields_set:
+            application_country = get_job_application_selection(
+                conn, job_id
+            ).get("application_country")
         return set_job_application_selection(
             conn,
             job_id,
             profile_revision_id=body.profile_revision_id,
+            application_country=application_country,
             resume_document_version_id=body.resume_document_version_id,
             cover_letter_document_version_id=body.cover_letter_document_version_id,
             expected_revision=body.expected_revision,

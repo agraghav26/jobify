@@ -423,6 +423,33 @@ def _verify_post_migration(
                     raise RuntimeError(f"Migration fabricated {table} history")
         finally:
             conn.close()
+    if expected_version >= 6 and before.version < 6:
+        conn = sqlite3.connect(str(path))
+        try:
+            expected_columns = {
+                "job_application_selections": ("application_country",),
+                "autofill_sessions": (
+                    "application_country", "mapping_contract_version",
+                ),
+            }
+            for table, added_columns in expected_columns.items():
+                columns = {
+                    row[1] for row in conn.execute(f'PRAGMA table_info("{table}")')
+                }
+                for column in added_columns:
+                    if column not in columns:
+                        raise RuntimeError(
+                            f"Migration did not add {column} provenance to {table}"
+                        )
+                    if conn.execute(
+                        f'''SELECT COUNT(*) FROM "{table}"
+                            WHERE "{column}" IS NOT NULL'''
+                    ).fetchone()[0]:
+                        raise RuntimeError(
+                            f"Migration fabricated {column} history in {table}"
+                        )
+        finally:
+            conn.close()
 
 
 @contextmanager

@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture for split-phone and country-scoped declaration policy. -->
+<html lang="en"><body>
+  <form id="application-form">
+    <label for="dial-code">Country code</label>
+    <select id="dial-code" name="dial_code" autocomplete="tel-country-code">
+      <option value="">Select</option>
+      <option value="+91">India (+91)</option>
+      <option value="+1">United States (+1)</option>
+    </select>
+    <label for="national-phone">Phone number</label>
+    <input id="national-phone" name="national_phone" type="tel" autocomplete="tel-national">
+    <label for="ambiguous-code">Country code</label>
+    <input id="ambiguous-code" name="country_code">
+    <label for="india-authorization">Are you legally authorized to work in India?</label>
+    <select id="india-authorization" name="india_authorization">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <label for="canada-sponsorship">Will you now or in the future require sponsorship to work in Canada?</label>
+    <select id="canada-sponsorship" name="canada_sponsorship">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <label for="unrecognized-authorization">Are you authorized to work in Singapore?</label>
+    <select id="unrecognized-authorization" name="singapore_authorization">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <label for="ordinary-question">Tell us why you want to work in India</label>
+    <textarea id="ordinary-question" name="ordinary_question"></textarea>
+    <button id="submit-application" type="submit">Submit application</button>
+  </form>
+</body></html>

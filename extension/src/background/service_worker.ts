@@ -4,6 +4,7 @@ import {
   assertPreviewResponse,
   DEFAULT_JOBIFY_ORIGIN,
   EXTENSION_VERSION,
+  MAPPING_CONTRACT_VERSION,
   PROTOCOL_VERSION,
   type ApplicationTarget,
   type ApprovedPreviewResponse,
@@ -259,6 +260,8 @@ async function capturePreview(message: Extract<WorkerMessage, { type: "CAPTURE_P
   const expectedPlanFingerprint = await calculatePlanFingerprint({
     formFingerprint: preview.formFingerprint,
     profileRevisionId: preview.profileRevisionId,
+    applicationCountry: preview.applicationCountry,
+    mappingContractVersion: preview.mappingContractVersion,
     documentHashes: preview.actions
       .filter((action): action is Extract<FillAction, { kind: "upload_document" }> => action.kind === "upload_document")
       .map((action) => action.sha256),
@@ -332,7 +335,7 @@ async function downloadDocument(
   assertOpaqueId(approval.previewId, "preview_id");
   const pairing = await storedPairing(true);
   return fetchWithTimeout(
-    `${pairing.origin}/api/extension/v1/previews/${approval.previewId}/document/${action.documentKind}`,
+    `${pairing.origin}/api/extension/v2/previews/${approval.previewId}/document/${action.documentKind}`,
     {
       method: "GET",
       headers: authHeaders(pairing, { capability: approval.capability }),
@@ -475,7 +478,7 @@ async function requestJson(
   };
   if (options.body) requestInit.body = JSON.stringify(options.body);
   return fetchWithTimeout(
-    `${origin}/api/extension/v1${path}`,
+    `${origin}/api/extension/v2${path}`,
     requestInit,
     async (response, abort) => {
       if (!response.ok) {
@@ -654,6 +657,15 @@ function fromWirePreview(value: unknown): PreviewResponse {
     formFingerprint: requiredString(value.form_fingerprint, "form_fingerprint", 128),
     planFingerprint: requiredString(value.plan_fingerprint, "plan_fingerprint", 128),
     profileRevisionId: requiredString(value.profile_revision_id, "profile_revision_id", 128),
+    applicationCountry: value.application_country === null
+      ? null
+      : requiredString(value.application_country, "application_country", 2),
+    mappingContractVersion: requiredInteger(
+      value.mapping_contract_version,
+      "mapping_contract_version",
+      MAPPING_CONTRACT_VERSION,
+      MAPPING_CONTRACT_VERSION,
+    ),
     job: {
       id: jobId,
       title: requiredString(job.title, "job_title", 500),
@@ -802,6 +814,13 @@ function assertUnexpired(value: string): void {
 function requiredString(value: unknown, label: string, max: number): string {
   if (typeof value !== "string" || value.length < 1 || value.length > max) throw new Error(`invalid_${label}`);
   return value;
+}
+
+function requiredInteger(value: unknown, label: string, minimum: number, maximum: number): number {
+  if (!Number.isSafeInteger(value) || Number(value) < minimum || Number(value) > maximum) {
+    throw new Error(`invalid_${label}`);
+  }
+  return Number(value);
 }
 
 function randomHex(bytes: number): string {

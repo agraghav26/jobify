@@ -31,7 +31,7 @@ from dashboard.security import is_extension_origin
 
 
 router = APIRouter(tags=["reviewed-autofill"])
-PROTOCOL_VERSION = "1"
+PROTOCOL_VERSION = "2"
 
 
 class StrictBridgeRequest(BaseModel):
@@ -42,7 +42,7 @@ class PairingExchange(StrictBridgeRequest):
     code: str = Field(min_length=6, max_length=200)
     installation_id: str = Field(min_length=8, max_length=128)
     extension_version: str = Field(min_length=1, max_length=32)
-    protocol_version: int = Field(default=1)
+    protocol_version: int = Field(default=2)
 
 
 class SourceTarget(StrictBridgeRequest):
@@ -203,11 +203,11 @@ def revoke_paired_extension(
 
 
 # ---------------------------------------------------------------------------
-# Chromium extension protocol v1
+# Chromium extension protocol v2
 # ---------------------------------------------------------------------------
 
 
-@router.post("/api/extension/v1/pairings/exchange", status_code=201)
+@router.post("/api/extension/v2/pairings/exchange", status_code=201)
 def pair_extension(
     body: PairingExchange,
     request: Request,
@@ -215,7 +215,7 @@ def pair_extension(
     conn: sqlite3.Connection = Depends(get_db),
 ):
     _bridge_enabled()
-    if body.protocol_version != 1 or x_jobify_protocol != PROTOCOL_VERSION:
+    if body.protocol_version != 2 or x_jobify_protocol != PROTOCOL_VERSION:
         raise HTTPException(status_code=426, detail="Extension protocol version is unsupported")
     try:
         paired = exchange_pairing_code(
@@ -230,13 +230,13 @@ def pair_extension(
             "pairing_id": public_pairing.get("pairing_id", public_pairing.get("id")),
             "access_token": paired.get("access_token", paired.get("token")),
             "origin": get_config().autofill_dashboard_origin,
-            "protocol_version": 1,
+            "protocol_version": 2,
         }
     except ValueError as exc:
         raise _http_error(exc) from exc
 
 
-@router.get("/api/extension/v1/session")
+@router.get("/api/extension/v2/session")
 def extension_session(
     request: Request,
     authorization: str | None = Header(None),
@@ -249,11 +249,11 @@ def extension_session(
         "pairing_id": pairing.get("pairing_id", pairing.get("id")),
         "bridge_enabled": True,
         "profile_ready": active is not None,
-        "protocol_version": 1,
+        "protocol_version": 2,
     }
 
 
-@router.post("/api/extension/v1/previews", status_code=201)
+@router.post("/api/extension/v2/previews", status_code=201)
 def create_preview(
     body: PreviewRequest,
     request: Request,
@@ -278,7 +278,7 @@ def create_preview(
         raise _http_error(exc) from exc
 
 
-@router.post("/api/extension/v1/previews/{preview_id}/approve")
+@router.post("/api/extension/v2/previews/{preview_id}/approve")
 def approve_preview(
     body: ApprovePreview,
     request: Request,
@@ -304,7 +304,7 @@ def approve_preview(
         raise _http_error(exc) from exc
 
 
-@router.get("/api/extension/v1/previews/{preview_id}/document/{kind}")
+@router.get("/api/extension/v2/previews/{preview_id}/document/{kind}")
 def preview_document(
     request: Request,
     preview_id: str = Path(min_length=1, max_length=100),
@@ -338,7 +338,7 @@ def preview_document(
     )
 
 
-@router.post("/api/extension/v1/previews/{preview_id}/result")
+@router.post("/api/extension/v2/previews/{preview_id}/result")
 def record_preview_result(
     body: PreviewResult,
     request: Request,
@@ -370,7 +370,7 @@ def record_preview_result(
         raise _http_error(exc) from exc
 
 
-@router.post("/api/extension/v1/applications/confirm")
+@router.post("/api/extension/v2/applications/confirm")
 def confirm_extension_application(
     body: ConfirmSubmission,
     request: Request,
@@ -408,7 +408,7 @@ def confirm_extension_application(
         raise _http_error(exc) from exc
 
 
-@router.post("/api/extension/v1/previews/{preview_id}/undo")
+@router.post("/api/extension/v2/previews/{preview_id}/undo")
 def record_preview_undo(
     body: UndoReport,
     request: Request,

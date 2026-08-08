@@ -35,15 +35,36 @@
 
     <fieldset class="profile-fieldset">
         <legend>Contact</legend>
+        <p class="profile-help">Choose countries explicitly. Keep the phone number in international format, beginning with <code>+</code> and its calling code.</p>
         <div class="profile-grid">
             <label>Email<input name="contact.email" type="email" value="{{ contact.get('email', '') }}" autocomplete="email"></label>
-            <label>Phone<input name="contact.phone" value="{{ contact.get('phone', '') }}" autocomplete="tel" placeholder="+91…"></label>
+            <label>Phone number (international format)
+                <input name="contact.phone" value="{{ contact.get('phone', '') }}" autocomplete="tel" inputmode="tel" placeholder="+919876543210" pattern="\+[1-9][0-9]{7,14}" aria-describedby="profile-phone-help">
+                <span id="profile-phone-help" class="text-xs text-gray-500">Example: <code>+919876543210</code>. Jobify will not guess or add a calling code.</span>
+            </label>
+            <label>Phone country/region
+                <select name="contact.phone_country" aria-describedby="profile-phone-country-help">
+                    <option value="">Not specified</option>
+                    {% for choice in country_choices %}
+                    <option value="{{ choice[0] }}" {% if contact.get('phone_country') == choice[0] %}selected{% endif %}>{{ choice[1] }} ({{ choice[0] }})</option>
+                    {% endfor %}
+                </select>
+                <span id="profile-phone-country-help" class="text-xs text-gray-500">Used only when a form asks for the phone country separately.</span>
+            </label>
             <label class="sm:col-span-2">Address line 1<input name="contact.address_line1" value="{{ contact.get('address_line1', '') }}" autocomplete="address-line1"></label>
             <label class="sm:col-span-2">Address line 2<input name="contact.address_line2" value="{{ contact.get('address_line2', '') }}" autocomplete="address-line2"></label>
             <label>City<input name="contact.city" value="{{ contact.get('city', '') }}" autocomplete="address-level2"></label>
             <label>Region/state<input name="contact.region" value="{{ contact.get('region', '') }}" autocomplete="address-level1"></label>
             <label>Postal code<input name="contact.postal_code" value="{{ contact.get('postal_code', '') }}" autocomplete="postal-code"></label>
-            <label>Country code<input name="contact.country" value="{{ contact.get('country', '') }}" maxlength="2" placeholder="IN" autocomplete="country"></label>
+            <label>Country/region of residence
+                <select name="contact.country" autocomplete="country" aria-describedby="profile-residence-country-help">
+                    <option value="">Not specified</option>
+                    {% for choice in country_choices %}
+                    <option value="{{ choice[0] }}" {% if contact.get('country') == choice[0] %}selected{% endif %}>{{ choice[1] }} ({{ choice[0] }})</option>
+                    {% endfor %}
+                </select>
+                <span id="profile-residence-country-help" class="text-xs text-gray-500">This is where you currently live, not necessarily where you may work.</span>
+            </label>
         </div>
     </fieldset>
 
@@ -59,23 +80,69 @@
     </fieldset>
 
     <fieldset class="profile-fieldset">
-        <legend>Eligibility facts</legend>
-        <p class="profile-help">These are factual answers, not legal advice. They are always shown for review before fill.</p>
+        <legend>Work eligibility and preferences</legend>
+        <p class="profile-help">Work authorization and sponsorship are different for each country. Save only facts you know; unspecified answers stay unresolved during autofill.</p>
+
+        {% set has_legacy_work_authorized = eligibility.get('work_authorized') is sameas true or eligibility.get('work_authorized') is sameas false %}
+        {% set has_legacy_sponsorship = eligibility.get('sponsorship_required') is sameas true or eligibility.get('sponsorship_required') is sameas false %}
+        {% if has_legacy_work_authorized or has_legacy_sponsorship %}
+        <aside id="legacy-eligibility-warning" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950" role="note" aria-labelledby="legacy-eligibility-title">
+            <h3 id="legacy-eligibility-title" class="font-semibold">Country missing from older eligibility answers</h3>
+            <p class="mt-1 text-sm">These older answers are unscoped, so they are unsafe for autofill and will not answer an employer form. They remain in this draft unless you explicitly remove them below.</p>
+            <div class="mt-3 space-y-3">
+                {% if has_legacy_work_authorized %}
+                <div class="rounded border border-amber-200 bg-white p-3">
+                    <input type="hidden" name="eligibility.legacy_work_authorized" value="{% if eligibility.get('work_authorized') is sameas true %}true{% else %}false{% endif %}">
+                    <p class="text-sm"><strong>Older “authorized to work” answer:</strong> {% if eligibility.get('work_authorized') is sameas true %}Yes{% else %}No{% endif %} — country unknown</p>
+                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_work_authorized"> Remove the older country-less work-authorization answer from the next saved revision</label>
+                </div>
+                {% endif %}
+                {% if has_legacy_sponsorship %}
+                <div class="rounded border border-amber-200 bg-white p-3">
+                    <input type="hidden" name="eligibility.legacy_sponsorship_required" value="{% if eligibility.get('sponsorship_required') is sameas true %}true{% else %}false{% endif %}">
+                    <p class="text-sm"><strong>Older “sponsorship required” answer:</strong> {% if eligibility.get('sponsorship_required') is sameas true %}Yes{% else %}No{% endif %} — country unknown</p>
+                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_sponsorship_required"> Remove the older country-less sponsorship answer from the next saved revision</label>
+                </div>
+                {% endif %}
+            </div>
+        </aside>
+        {% endif %}
+
+        <div data-repeat-list="eligibility_countries" class="space-y-3">
+            {% for entry in eligibility.get('countries', []) %}
+            <article data-repeat-item class="profile-repeat-item">
+                <div class="profile-grid">
+                    <label>Application country/region
+                        <select data-field="country" required aria-label="Application country or region for eligibility row {{ loop.index }}">
+                            <option value="">Choose a country/region</option>
+                            {% for choice in country_choices %}
+                            <option value="{{ choice[0] }}" {% if entry.get('country') == choice[0] %}selected{% endif %}>{{ choice[1] }} ({{ choice[0] }})</option>
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Authorized to work there?
+                        <select data-field="work_authorized" aria-label="Work authorization for eligibility row {{ loop.index }}">
+                            <option value="">Unspecified</option>
+                            <option value="true" {% if entry.get('work_authorized') is sameas true %}selected{% endif %}>Yes</option>
+                            <option value="false" {% if entry.get('work_authorized') is sameas false %}selected{% endif %}>No</option>
+                        </select>
+                    </label>
+                    <label>Sponsorship needed there?
+                        <select data-field="sponsorship_required" aria-label="Sponsorship requirement for eligibility row {{ loop.index }}">
+                            <option value="">Unspecified</option>
+                            <option value="true" {% if entry.get('sponsorship_required') is sameas true %}selected{% endif %}>Yes</option>
+                            <option value="false" {% if entry.get('sponsorship_required') is sameas false %}selected{% endif %}>No</option>
+                        </select>
+                    </label>
+                </div>
+                <button type="button" data-remove-repeat class="profile-remove">Remove country eligibility</button>
+            </article>
+            {% endfor %}
+        </div>
+        <button type="button" data-add-repeat="eligibility_countries" class="profile-add">Add country eligibility</button>
+
+        <p class="profile-help mt-4">Relocation and travel are general preferences. They are not work-authorization declarations.</p>
         <div class="profile-grid">
-            <label>Authorized to work
-                <select name="eligibility.work_authorized">
-                    <option value="">Unspecified</option>
-                    <option value="true" {% if eligibility.get('work_authorized') is sameas true %}selected{% endif %}>Yes</option>
-                    <option value="false" {% if eligibility.get('work_authorized') is sameas false %}selected{% endif %}>No</option>
-                </select>
-            </label>
-            <label>Sponsorship required
-                <select name="eligibility.sponsorship_required">
-                    <option value="">Unspecified</option>
-                    <option value="true" {% if eligibility.get('sponsorship_required') is sameas true %}selected{% endif %}>Yes</option>
-                    <option value="false" {% if eligibility.get('sponsorship_required') is sameas false %}selected{% endif %}>No</option>
-                </select>
-            </label>
             <label>Available from<input name="availability.available_from" type="date" value="{{ availability.get('available_from', '') }}"></label>
             <label>Willing to relocate
                 <select name="eligibility.relocation">
@@ -247,6 +314,7 @@
     </div>
 </form>
 
+<template id="profile-template-eligibility_countries"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label>Application country/region<select data-field="country" required aria-label="Application country or region for new eligibility row"><option value="">Choose a country/region</option>{% for choice in country_choices %}<option value="{{ choice[0] }}">{{ choice[1] }} ({{ choice[0] }})</option>{% endfor %}</select></label><label>Authorized to work there?<select data-field="work_authorized" aria-label="Work authorization for new eligibility row"><option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option></select></label><label>Sponsorship needed there?<select data-field="sponsorship_required" aria-label="Sponsorship requirement for new eligibility row"><option value="">Unspecified</option><option value="true">Yes</option><option value="false">No</option></select></label></div><button type="button" data-remove-repeat class="profile-remove">Remove country eligibility</button></article></template>
 <template id="profile-template-employment"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Employer<input data-field="employer" required></label><label>Title<input data-field="title"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label class="profile-check"><input data-field="current" type="checkbox"> Current role</label></div><button type="button" data-remove-repeat class="profile-remove">Remove employment</button></article></template>
 <template id="profile-template-education"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Institution<input data-field="institution" required></label><label>Degree<input data-field="degree"></label><label>Field of study<input data-field="field_of_study"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label>GPA<input data-field="gpa"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove education</button></article></template>
 <template id="profile-template-certifications"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Name<input data-field="name" required></label><label>Issuer<input data-field="issuer"></label><label>Issued year and month<input data-field="issued_date" type="month" placeholder="YYYY-MM"></label><label>Expires year and month<input data-field="expires_date" type="month" placeholder="YYYY-MM"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove certification</button></article></template>

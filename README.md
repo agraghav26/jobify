@@ -4,6 +4,13 @@ Jobify is a local, single-user job-search inbox for Greenhouse and Lever career 
 
 Phase 5.5 adds a private, immutable application-profile timeline and reviewed browser autofill. A locally paired Chromium Manifest V3 extension can preview deterministic mappings for retained Greenhouse and Lever application pages, then fill only actions the user approves. Unknown or ambiguous fields stay unresolved, sensitive declarations require per-form confirmation, and the extension has no submit operation. The user reviews the employer form, personally clicks Submit, and then explicitly confirms **Mark applied** in Jobify.
 
+The country-aware Phase 5.5.1 follow-up keeps residence country, phone country,
+and work eligibility as separate approved facts. Authorization and sponsorship are
+saved per country, while each job has an explicit application country that Jobify
+never guesses from its free-text location. Split phone controls are filled only when
+the saved E.164 number, saved phone country, and the form's exact visible calling-code
+option agree; shared or conflicting calling codes stay unresolved.
+
 The Application Profile editor locally extracts safe draft facts from imported DOCX
 and text-based PDF résumés. Both parsers run in a resource-constrained local
 subprocess; extracted text is transient and never sent to a cloud service. Import
@@ -26,7 +33,7 @@ Phase 5.4 provides the durable scraping foundation. Every manual, CLI, Run-now, 
 
 Phase 5.3 company discovery remains the sole admission authority. Enter only a company name: Jobify queues background probes, retains explainable evidence, and marks the company scrape-ready only after an exact Greenhouse or Lever Board ID passes strict endpoint verification. Workday, Ashby, custom, and other sources stay visible as unsupported. Discovery never starts a scrape and never changes jobs.
 
-Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4; reviewed Greenhouse/Lever autofill is implemented in Phase 5.5. Matching/ranking, additional ATS adapters, autonomous submission, and deeper follow-up workflow remain future proposals.
+Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4; reviewed Greenhouse/Lever autofill and its country-aware hardening are implemented in Phase 5.5/5.5.1. Matching/ranking, additional ATS adapters, autonomous submission, and deeper follow-up workflow remain future proposals.
 
 ## Quick start
 
@@ -44,7 +51,7 @@ make dashboard
 
 Open <http://127.0.0.1:8000>. AI is optional. Anthropic/OpenAI require an API key and model; Ollama requires only a model and reachable local server.
 
-On the first Phase 5.5 startup, an existing versioned database is migrated automatically to schema v5. Jobify locks the database, re-reads its version, creates one verified online backup, applies the entire pending migration chain in one transaction, verifies every retained table/column hash, and restores the backup if post-commit verification fails. Migration 005 creates one inactive profile state and no profile revision, document, pairing, autofill, workflow, or submission history. It does not change the current schedule or Telegram state. Do not use `rebuild-db` as an upgrade path.
+On the first startup with the current code, an existing versioned database is migrated automatically to schema v6. Jobify locks the database, re-reads its version, creates one verified online backup, applies the entire pending migration chain in one transaction, verifies every retained table/column hash, and restores the backup if post-commit verification fails. Migration 005 creates one inactive profile state and no profile revision, document, pairing, autofill, workflow, or submission history. Migration 006 adds nullable application-country provenance to per-job selections and autofill sessions plus a nullable mapping-contract version that fences retained v5 previews from approval and old capability use/fill; it preserves existing rows and never infers or backfills a country. Neither migration changes the current schedule or Telegram state. Do not use `rebuild-db` as an upgrade path.
 
 The dashboard is the normal day-to-day interface: manage companies, run a scrape,
 browse/filter jobs, update application status, inspect history, and tailor a resume.
@@ -81,7 +88,7 @@ make dashboard-dev    # localhost server with reload
 
 ## Reviewed autofill setup
 
-Application facts and managed PDF/DOCX copies are private local data. From **Application Profile**, import a résumé first, review/remove/undo its unsaved draft additions, then review and approve the complete profile. Import any other document versions you want to use and back up SQLite and the managed document directory together with `make private-data-backup`.
+Application facts and managed PDF/DOCX copies are private local data. From **Application Profile**, import a résumé first, review/remove/undo its unsaved draft additions, then enter residence country, phone country, and each known country-specific authorization/sponsorship fact independently before reviewing and approving the complete profile. Résumé extraction may suggest an E.164 number, but never supplies any country context or eligibility answer. Import any other document versions you want to use and back up SQLite and the managed document directory together with `make private-data-backup`.
 
 The browser bridge is deliberately off by default. To opt in, set these exact local values in `.env`, restart the dashboard, and keep Telegram disabled unless separately desired:
 
@@ -93,7 +100,7 @@ TELEGRAM_NOTIFICATIONS_ENABLED=false
 
 Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Create a five-minute pairing code on Jobify's Application Profile page and enter it in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side.
 
-On an exact retained Greenhouse or Lever application URL, open the extension, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and then choose **Fill reviewed fields**. A changed form invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
+On the retained job page, first save the profile/documents and explicitly choose that job's application country. A migrated or compatible API selection may remain null; unrelated contact fields can still preview, but every eligibility question remains unresolved. Then, on its exact Greenhouse or Lever application URL, open extension 0.5.6/protocol v2, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and choose **Fill reviewed fields**. A changed form or job selection invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
 
 `company_registry.yaml`, `user_profile.yaml`, `.env`, databases, logs, and backups are private/ignored. `companies.txt` remains supported only as a deprecated name-import format.
 

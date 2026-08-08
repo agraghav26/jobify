@@ -1,11 +1,12 @@
 # Jobify product roadmap
 
-Status: Phase 5.5 implemented; later phases remain proposals
+Status: Phase 5.5.1 implemented; later phases remain proposals
 
 Proposed: 2026-08-02
 Phase 5.5 implemented: 2026-08-06
+Phase 5.5.1 country hardening implemented: 2026-08-08
 
-Current implemented phase: 5.5
+Current implemented phase: 5.5.1
 
 ## Document boundary
 
@@ -29,7 +30,7 @@ copy of a global job marketplace. It should help one user answer five questions:
    choices?
 
 The implementation order follows those questions. Phase 5.4 provides the reliable
-answer to the first. Phase 5.5 implements the selected reviewed browser-autofill flow;
+answer to the first. Phase 5.5/5.5.1 implements the selected reviewed browser-autofill flow;
 its structured profile can also become an input to the second and third questions in
 the following matching phase.
 
@@ -49,7 +50,7 @@ The remaining important gaps are matching/ranking, a structured preference profi
 job-specific generated material, deeper follow-up workflow, and broader source
 coverage.
 
-## Implemented Phase 5.5 — Unified Application Profile and Reviewed Autofill
+## Implemented Phase 5.5/5.5.1 — Unified Application Profile and Reviewed Autofill
 
 Product boundary approved: 2026-08-02. Implemented: 2026-08-06. The user gets
 application forms filled from saved details, with mandatory preview/review and a
@@ -68,16 +69,18 @@ an answer.
 ### User flow
 
 1. The user creates and reviews a versioned application profile in Jobify.
-2. The user installs and explicitly pairs the local Jobify browser extension.
-3. From a retained job or supported application page, the user selects **Preview
+2. On a retained job, the user pins the profile/documents and explicitly selects its
+   application country.
+3. The user installs and explicitly pairs the local Jobify browser extension.
+4. From the supported application page, the user selects **Preview
    autofill**.
-4. Jobify maps visible fields to exact saved values and shows `ready`, `review`,
+5. Jobify maps visible fields to exact saved values and shows `ready`, `review`,
    `missing`, `sensitive`, and `unsupported` results without changing the page.
-5. The user selects the resume/profile version and approves **Fill reviewed fields**.
-6. The extension fills only approved mappings and highlights everything still needing
+6. The user approves **Fill reviewed fields**.
+7. The extension fills only approved mappings and highlights everything still needing
    attention.
-7. The user reviews the real employer form and personally clicks its Submit button.
-8. After a visible success result, the user confirms **Mark applied**; Jobify records
+8. The user reviews the real employer form and personally clicks its Submit button.
+9. After a visible success result, the user confirms **Mark applied**; Jobify records
    application metadata without storing a copy of the submitted page.
 
 ### In scope
@@ -87,13 +90,13 @@ an answer.
 Store reusable, user-entered facts separately from scraped source data:
 
 - legal/preferred name and contact details;
-- home location and public portfolio/profile links;
-- work authorization, sponsorship requirement, availability, relocation/travel, and
-  compensation preferences;
+- residence country/location, separately saved phone region, and public profile links;
+- country-scoped work authorization/sponsorship, availability, relocation/travel,
+  and compensation preferences;
 - employment and education history;
 - skills and certifications;
 - reusable factual screening answers;
-- resume/document variants with an explicit default and per-job selection.
+- resume/document variants plus an explicit per-job application-country selection.
 
 Voluntary demographic, disability, veteran, criminal-history, salary-history, and
 other sensitive/legal answers are never inferred. They remain blank by default and
@@ -104,7 +107,8 @@ Profile revisions are retained so the exact version used for a fill can be audit
 
 Start with a Chromium Manifest V3 extension and the localhost Jobify application.
 Pairing is explicit and revocable. The extension receives only the selected job,
-profile revision, document choice, and mapped fields needed for the current form.
+profile revision, explicit application country, mapping-contract version, document
+choice, and mapped fields needed for the current form.
 Restrict allowed origins, messages, and operations; do not expose a general database
 or filesystem API to page scripts.
 
@@ -129,14 +133,18 @@ portals continue to work through normal manual application.
 
 #### 4. Field-safety policy
 
-| Field class | Phase 5.5 behavior |
+| Field class | Phase 5.5/5.5.1 behavior |
 |---|---|
 | Exact contact/profile value | Preview, then fill after user approval |
+| Residence country | Preserve code/name representation; selects require one exact country identity |
+| Combined phone | Fill the approved E.164 number |
+| Split phone country/number | Fill only one blank editable pair with an exact named calling-code option; otherwise unresolved |
+| Country-scoped authorization/sponsorship | Exact application-country match; review-only and unselected by default |
 | Exact employment/education history | Preview, then fill after user approval |
 | Selected resume or document | Show filename/version and require approval before upload |
 | Saved factual screening answer | Show exact question/answer mapping and require review |
 | Sensitive or legal declaration | Never infer; fill only from explicit opt-in value and re-confirm |
-| Free-text motivation or employer-specific answer | Leave for the user in Phase 5.5 |
+| Free-text motivation or employer-specific answer | Leave for the user in Phase 5.5/5.5.1 |
 | Ambiguous/unrecognized field | Do not fill; highlight as unresolved |
 | CAPTCHA, signature, attestation, or final Submit | Never automate |
 
@@ -155,7 +163,7 @@ may offer that confirmation but never silently changes workflow state. Do not re
 raw submitted values, page HTML, session cookies, CSRF tokens, CAPTCHA material, or
 employer response bodies.
 
-### Explicitly out of Phase 5.5
+### Explicitly out of Phase 5.5/5.5.1
 
 - clicking the final Submit button;
 - background, bulk, scheduled, or unattended applications;
@@ -168,7 +176,7 @@ employer response bodies.
 
 ### Acceptance gates
 
-Phase 5.5 was implemented against these gates:
+Phase 5.5/5.5.1 was implemented against these gates:
 
 1. A paired extension can preview and fill representative Greenhouse and Lever test
    fixtures from a versioned temporary profile without accessing the active database.
@@ -195,6 +203,10 @@ Phase 5.5 was implemented against these gates:
     application or contacting a live ATS application endpoint.
 12. Migration, backup, source lifecycle, scheduler, inbox, and Telegram regression
     contracts remain unchanged.
+13. Schema v6 preserves v5 rows with null country/mapping provenance; old previews
+    cannot be approved, and changing application country stales a new preview.
+14. Legacy global eligibility never fills, country mismatches remain unresolved, and
+    split-phone fixtures reject bare/shared/overlapping or nonblank controls.
 
 ### Delivered implementation batches
 
@@ -208,6 +220,9 @@ Phase 5.5 was implemented against these gates:
    unresolved-field highlighting, and manual fallback.
 5. **Application handoff:** explicit post-submit confirmation, idempotent workflow
    history, dashboard status, packaging documentation, and real-browser acceptance.
+6. **Country-aware hardening:** schema-v6 provenance, protocol-v2 fingerprinting,
+   explicit country-scoped profile/job selection, exact eligibility fences, safe
+   combined/split-phone mapping, and Greenhouse/Lever regression fixtures.
 
 These are engineering batches inside one phase. They do not require the user to
 manually edit the database or operate a queue.
@@ -232,7 +247,8 @@ Add a structured, locally stored profile covering:
 - required and preferred skills;
 - acceptable locations and remote/hybrid/onsite modes;
 - compensation expectations when the source provides comparable data;
-- work authorization, visa/sponsorship needs, and travel/relocation preferences;
+- country-scoped work authorization, visa/sponsorship needs, and travel/relocation
+  preferences;
 - preferred/excluded industries or companies;
 - explicit hard dealbreakers and softer preferences.
 
@@ -246,6 +262,10 @@ Apply explicit hard rules before any model call. For example, an onsite-only rol
 an unacceptable location or a clearly incompatible authorization requirement is
 `hard_filtered`. Missing source data is `unknown`, not a rejection. Each gate stores
 its rule and the source/profile facts used.
+
+Authorization gates must reuse the exact country-scoped facts from D026. Missing or
+ambiguous application country is `unknown`; residence country and job location never
+stand in for authorization.
 
 #### 3. Explainable structured assessment
 
@@ -434,5 +454,5 @@ small approval rather than a new open-ended design exercise.
 
 Unless the user chooses differently, these matching recommendations should be treated
 as the starting proposal—not as locked decisions. The reviewed-autofill boundary is
-already approved and recorded in [DECISIONS.md](DECISIONS.md); accepting it does not
+already approved and recorded in D019 and D026 of [DECISIONS.md](DECISIONS.md); accepting it does not
 automatically approve the Phase 5.6 scoring choices.

@@ -46,6 +46,65 @@ test("fills approved blank text with normal events and can undo in page memory",
   });
 });
 
+test("fills approved split-phone controls without touching submit", async () => {
+  await withDom(await fixture("greenhouse_country_phone.html"), url, async () => {
+    const snapshot = await inventoryDocument({
+      document, locationUrl: url, target: parseApplicationTarget(url)!, sessionSalt: salt,
+    });
+    const country = snapshot.inventory.fields.find(
+      (item) => snapshot.fields.get(item.fieldId)?.id === "dial-code",
+    )!;
+    const national = snapshot.inventory.fields.find(
+      (item) => snapshot.fields.get(item.fieldId)?.id === "national-phone",
+    )!;
+    const authorization = snapshot.inventory.fields.find(
+      (item) => snapshot.fields.get(item.fieldId)?.id === "india-authorization",
+    )!;
+    const countryElement = snapshot.fields.get(country.fieldId) as HTMLSelectElement;
+    const nationalElement = snapshot.fields.get(national.fieldId) as HTMLInputElement;
+    const authorizationElement = snapshot.fields.get(authorization.fieldId) as HTMLSelectElement;
+    let submitted = 0;
+    document.querySelector("form")!.addEventListener("submit", (event) => {
+      submitted += 1;
+      event.preventDefault();
+    });
+    const actions: FillAction[] = [
+      {
+        actionId: "8".repeat(64), kind: "set_select", fieldId: country.fieldId,
+        semanticKey: "phone_country", classification: "ready", displayLabel: country.label,
+        optionValueHash: await sha256Hex("+91"), optionDisplayLabel: "india +91",
+        expectedValueDigest: country.valueDigest, expectedOptionDigest: country.optionDigest!,
+      },
+      {
+        actionId: "9".repeat(64), kind: "set_text", fieldId: national.fieldId,
+        semanticKey: "phone_national_number", classification: "ready", displayLabel: national.label,
+        value: "9876543210", expectedValueDigest: national.valueDigest,
+      },
+      {
+        actionId: "a".repeat(64), kind: "set_select", fieldId: authorization.fieldId,
+        semanticKey: "work_authorization:IN", classification: "review", displayLabel: authorization.label,
+        optionValueHash: await sha256Hex("yes"), optionDisplayLabel: "yes",
+        expectedValueDigest: authorization.valueDigest,
+        expectedOptionDigest: authorization.optionDigest!,
+      },
+    ];
+    const outcome = await applyApprovedPlan({
+      snapshot, expectedFormFingerprint: snapshot.inventory.formFingerprint, actions,
+      sensitiveActionIds: new Set(), documents: {},
+    });
+    assert.equal(outcome.result.status, "filled");
+    assert.equal(countryElement.value, "+91");
+    assert.equal(nationalElement.value, "9876543210");
+    assert.equal(authorizationElement.value, "yes");
+    assert.equal(submitted, 0);
+    assert.deepEqual(outcome.undo?.undo(), { restored: 3, failed: 0 });
+    assert.equal(countryElement.value, "");
+    assert.equal(nationalElement.value, "");
+    assert.equal(authorizationElement.value, "");
+    assert.equal(submitted, 0);
+  });
+});
+
 test("Undo preserves a manual edit made after Jobify filled the field", async () => {
   await withDom(await fixture("greenhouse_basic.html"), url, async () => {
     const snapshot = await inventoryDocument({

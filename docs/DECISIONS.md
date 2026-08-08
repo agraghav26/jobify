@@ -85,6 +85,16 @@ New-job notification candidates are inserted in the same transaction as their jo
 
 Telegram sends through the fixed official HTTPS origin with proxy inheritance disabled. Tokens, chat IDs, message bodies, raw provider bodies, and token-bearing URLs are never stored or logged. Definitive failures can retry; a timeout or worker loss after transmission is `delivery_unknown` and requires explicit duplicate confirmation.
 
+### Phase 5.5 and 5.5.1 private application data
+
+Migration 005 preserves every v4 row, creates one inactive profile state, and creates
+no profile, document, pairing, autofill, workflow, or submission history. Migration
+006 preserves every v5 row across its existing columns, adds nullable application
+country to selections/sessions and nullable mapping-contract provenance to sessions,
+and deliberately leaves every new value null for retained history. It creates no
+facts or events. Retained v5 previews remain auditable but cannot be approved or use
+a fill capability under mapping contract v2.
+
 ## D010 — Closed tracked jobs stay visible in Pipeline
 
 The default Jobs view, Recent Jobs, company previews, and Pipeline `new` show source-open rows only. Pipeline `applied`, `interview`, `offer`, and `rejected` includes both source states so portal closure cannot hide active user work. Direct positive-ID detail remains accessible. Closed and All Jobs filters expose every retained occurrence.
@@ -129,6 +139,10 @@ documents. It must leave unknown or ambiguous fields unresolved, never infer
 sensitive/legal declarations, and visibly identify every warning before the user
 proceeds.
 
+Authorization and sponsorship additionally require an explicit per-job application
+country and an exact matching saved country row. They remain review-only and
+unselected by default; missing or conflicting country context fails closed.
+
 The extension never chooses a job, bypasses CAPTCHA or portal controls, clicks the
 final Submit action, or applies in the background. The user reviews the employer's
 real form and personally submits it. A detected success page may offer **Mark
@@ -141,7 +155,10 @@ representations on the user's behalf.
 Reviewed autofill uses one active revision from an append-only SQLite profile
 timeline. Saving is an explicit review-and-approve action and captures the exact
 facts plus selected immutable document versions. A job may pin a different profile
-or document selection. `user_profile.yaml` remains legacy AI/preferences context and
+or document selection and its own explicit application country. Residence country,
+phone country, and application country are separate facts and never substitute for
+one another. Legacy global eligibility booleans remain compatible history but are
+not autofill authority. `user_profile.yaml` remains legacy AI/preferences context and
 is neither imported into nor treated as authority for browser filling.
 
 ## D021 — Managed application documents are private immutable copies
@@ -159,8 +176,9 @@ explicit user-started inspection of the current supported form, while optional
 loopback access is requested during pairing. The bridge is disabled by default,
 accepts one exact Chromium extension origin plus a hashed bearer credential, and
 uses short-lived, one-use capabilities bound to a profile revision, document
-selection, form fingerprint, and approved action IDs. Revocation invalidates later
-access and fills.
+selection, application country, mapping-contract version, form fingerprint, and
+approved action IDs. Revocation or any selection change invalidates later access and
+fills.
 
 ## D023 — Sensitive declarations are stored only by explicit opt-in and reconfirmed
 
@@ -171,6 +189,8 @@ are never inferred or selected by default, and require explicit per-form approva
 Their values, raw employer forms, credentials, cookies, and document bodies never
 enter normal logs or autofill audit rows. Passwords, CAPTCHA, signatures,
 attestations, government IDs, and banking data are never stored or filled.
+Country-scoped authorization and sponsorship are ordinary factual review fields,
+not demographic/sensitive declarations; they still never become default-selected.
 
 ## D024 — Submission confirmation is explicit and idempotent
 
@@ -209,7 +229,28 @@ container/stream, page, unit, and character bounds. One process-wide extraction 
 prevents aggregate memory amplification, and PDF text extraction cannot invoke an
 external image decoder. Encrypted, scanned, malformed, oversized, and ambiguous
 content fails closed; OCR and cloud AI are not silent fallbacks. It never infers a
-phone country code, work authorization, sponsorship, compensation, screening
+phone region/calling code, residence or application country, country-scoped work
+authorization, sponsorship, compensation, screening
 answers, or sensitive/legal declarations. Raw extracted text and evidence snippets
 are not stored or logged; transient provenance contains only the immutable document
 hash, parser version, bounded locator, and evidence hash.
+
+## D026 — Country context is explicit and non-transferable
+
+Residence country describes the saved address; phone country constrains only a split
+phone control; application country selects the eligibility row for one job. Each is
+a recognized ISO alpha-2 value entered or selected explicitly. Jobify never derives
+one from another, from résumé text, from a job's free-text location, or from an E.164
+prefix.
+
+Only country-scoped authorization/sponsorship rows may answer employer declarations.
+Legacy globals never fill. The extension validates strict declaration/control
+semantics and binds the server-returned application country and mapping version in
+the plan fingerprint. The server independently validates declaration shape, country
+semantics, control type, visible options, and exact application-country agreement.
+Eligibility actions remain review-only. Split-phone filling requires one
+blank editable country/number pair, an option naming exactly the saved phone country,
+and a matching one-to-three-digit E.164 prefix. Bare, shared, overlapping, nonblank,
+or partially recognized controls stay unresolved. Application country and mapping
+contract version are persisted in the preview and cross-language plan fingerprint;
+changing either makes prior approval/capability state stale.

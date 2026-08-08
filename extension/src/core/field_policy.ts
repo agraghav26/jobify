@@ -23,12 +23,25 @@ const EXACT_KEYS: ReadonlyArray<[string, ReadonlySet<string>]> = [
   ["full_name", new Set(["full name", "name"])],
   ["email", new Set(["email", "email address"])],
   ["phone", new Set(["phone", "phone number", "mobile phone", "mobile number"])],
+  ["phone_country", new Set([
+    "phone country code",
+    "telephone country code",
+    "mobile country code",
+    "country calling code",
+    "international dialing code",
+  ])],
+  ["phone_national_number", new Set([
+    "phone national number",
+    "national phone number",
+    "telephone national number",
+    "mobile national number",
+  ])],
   ["address_line_1", new Set(["address", "address line 1", "street address"])],
   ["address_line_2", new Set(["address line 2", "apartment suite unit"])],
   ["city", new Set(["city", "current location"])],
   ["region", new Set(["state", "province", "state province", "region"])],
   ["postal_code", new Set(["zip", "zip code", "postal code"])],
-  ["country", new Set(["country", "country of residence"])],
+  ["country_name", new Set(["country", "country of residence"])],
   ["current_company", new Set(["current company", "current employer", "company"])],
   ["linkedin_url", new Set(["linkedin", "linkedin profile", "linkedin url"])],
   ["github_url", new Set(["github", "github profile", "github url"])],
@@ -57,6 +70,8 @@ const AUTOCOMPLETE_KEYS: Readonly<Record<string, string>> = {
   name: "full_name",
   email: "email",
   tel: "phone",
+  "tel-country-code": "phone_country",
+  "tel-national": "phone_national_number",
   "street-address": "address_line_1",
   "address-line1": "address_line_1",
   "address-line2": "address_line_2",
@@ -64,9 +79,58 @@ const AUTOCOMPLETE_KEYS: Readonly<Record<string, string>> = {
   "address-level1": "region",
   "postal-code": "postal_code",
   country: "country",
-  "country-name": "country",
+  "country-name": "country_name",
   url: "website_url",
 };
+
+// This deliberately small catalog mirrors the extension fixture contract. A
+// country name must consume the entire normalized country slot in one of the
+// exact templates below before the extension emits an ISO-scoped semantic. The
+// server validates the suffix again against its authoritative country catalog.
+const COUNTRY_SCOPE_CODES: Readonly<Record<string, string>> = {
+  india: "IN",
+  "united states": "US",
+  "u.s.": "US",
+  "u.s.a.": "US",
+  canada: "CA",
+  "united kingdom": "GB",
+  "u.k.": "GB",
+  australia: "AU",
+  germany: "DE",
+};
+
+const COUNTRY_DECLARATION_TEMPLATES: ReadonlyArray<{
+  semanticKey: "work_authorization" | "sponsorship";
+  expressions: readonly RegExp[];
+}> = [
+  {
+    semanticKey: "work_authorization",
+    expressions: [
+      /^are you legally authorized to work in (?:the )?(.+)$/u,
+      /^are you authorized to work in (?:the )?(.+)$/u,
+      /^legally authorized to work in (?:the )?(.+)$/u,
+      /^authorized to work in (?:the )?(.+)$/u,
+      /^authorization to work in (?:the )?(.+)$/u,
+      /^do you have (?:work )?authorization (?:for|in) (?:the )?(.+)$/u,
+      /^do you have authorization to work in (?:the )?(.+)$/u,
+      /^work authorization (?:for|in) (?:the )?(.+)$/u,
+      /^(.+) work authorization$/u,
+    ],
+  },
+  {
+    semanticKey: "sponsorship",
+    expressions: [
+      /^will you now or in the future require (?:visa )?sponsorship to work in (?:the )?(.+)$/u,
+      /^will you require (?:visa )?sponsorship to work in (?:the )?(.+)$/u,
+      /^will you now or in the future require sponsorship for employment in (?:the )?(.+)$/u,
+      /^will you require sponsorship for employment in (?:the )?(.+)$/u,
+      /^do you require (?:visa )?sponsorship to work in (?:the )?(.+)$/u,
+      /^require (?:visa )?sponsorship to work in (?:the )?(.+)$/u,
+      /^visa sponsorship (?:for|in) (?:the )?(.+)$/u,
+      /^(.+) visa sponsorship$/u,
+    ],
+  },
+];
 
 // These expressions mirror autofill/field_safety.py. Safety text contains only
 // letters/numbers separated by one space, and every expression is explicitly
@@ -179,6 +243,12 @@ export function classifyField(input: FieldPolicyInput): FieldPolicyResult {
     };
   }
 
+  const countryDeclaration = classifyCountryDeclaration(label);
+  if (countryDeclaration) return countryDeclaration;
+
+  const declarationProse = classifyDeclarationProse(safetyText);
+  if (declarationProse) return declarationProse;
+
   for (const [key, labels] of EXACT_KEYS) {
     if (labels.has(label)) {
       return {
@@ -202,7 +272,63 @@ export function isAllowedSemanticKey(key: string, classification: FieldClassific
   if (classification === "missing" || classification === "unsupported") return false;
   if (key.startsWith("screening:") || key.startsWith("sensitive:") ||
     key.startsWith("employment.") || key.startsWith("education.")) return true;
+  if (/^(?:work_authorization|sponsorship):[A-Z]{2}$/u.test(key)) return true;
   return EXACT_KEYS.some(([candidate]) => candidate === key) || key === "resume" || key === "cover_letter";
+}
+
+function classifyCountryDeclaration(label: string): FieldPolicyResult | null {
+  for (const declaration of COUNTRY_DECLARATION_TEMPLATES) {
+    for (const expression of declaration.expressions) {
+      const match = expression.exec(label);
+      if (!match) continue;
+      const countryCode = COUNTRY_SCOPE_CODES[match[1]!] ?? null;
+      return {
+        // A strict declaration shape that names an unrecognized country stays
+        // a generic review field. It must never become a reusable screening
+        // answer merely because the extension catalog is intentionally small.
+        semanticKey: countryCode
+          ? `${declaration.semanticKey}:${countryCode}`
+          : declaration.semanticKey,
+        classification: "review",
+        screeningQuestion: false,
+      };
+    }
+  }
+  return null;
+}
+
+function classifyDeclarationProse(safetyText: string): FieldPolicyResult | null {
+  // Keep recognizable authorization/sponsorship prose in the dedicated review
+  // channel even when its exact wording or country is outside the small scoped
+  // catalog. The server's application-country fence decides whether a saved
+  // generic declaration is usable; this text must not become an ordinary
+  // reusable screening-question hash.
+  if (
+    bounded("(?:legally )?authorized to work").test(safetyText) ||
+    bounded("work authorization").test(safetyText) ||
+    bounded("authorization to work").test(safetyText) ||
+    bounded("employment authorization").test(safetyText) ||
+    bounded("(?:permission|right|eligible|eligibility) to work").test(safetyText)
+  ) {
+    return {
+      semanticKey: "work_authorization",
+      classification: "review",
+      screeningQuestion: false,
+    };
+  }
+  if (
+    bounded("(?:require|required|requires|requiring|need|needed|needs) sponsorship").test(safetyText) ||
+    bounded("sponsorship (?:is |be )?(?:required|needed)").test(safetyText) ||
+    bounded("(?:visa|employment|work) sponsorship").test(safetyText) ||
+    bounded("sponsorship (?:for|to) (?:work|employment|visa)").test(safetyText)
+  ) {
+    return {
+      semanticKey: "sponsorship",
+      classification: "review",
+      screeningQuestion: false,
+    };
+  }
+  return null;
 }
 
 export function groupSemanticKey(

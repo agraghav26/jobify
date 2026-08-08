@@ -96,7 +96,7 @@ def test_browser_session_requires_matching_double_submit_token(security_client):
 def test_extension_cors_is_narrow_and_never_global(security_client):
     origin = "chrome-extension://" + ("a" * 32)
     response = security_client.options(
-        "/api/extension/v1/pairings/exchange",
+        "/api/extension/v2/pairings/exchange",
         headers={
             "Origin": origin,
             "Access-Control-Request-Method": "POST",
@@ -114,13 +114,13 @@ def test_extension_cors_is_narrow_and_never_global(security_client):
     assert "*" not in allowed
 
     lookalike = security_client.get(
-        "/api/extension/v10/session", headers={"Origin": origin}
+        "/api/extension/v20/session", headers={"Origin": origin}
     )
     assert lookalike.status_code == 403
     assert "access-control-allow-origin" not in lookalike.headers
 
     hostile = security_client.options(
-        "/api/extension/v1/pairings/exchange",
+        "/api/extension/v2/pairings/exchange",
         headers={"Origin": "https://evil.example"},
     )
     assert hostile.status_code == 403

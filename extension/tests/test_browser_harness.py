@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from autofill.mapping import build_preview
 from autofill.service import compute_form_fingerprint
 
 
@@ -29,6 +30,38 @@ def _field(inventory: dict, semantic_key: str) -> dict:
         field for field in inventory["fields"]
         if field["semanticKey"] == semantic_key
     )
+
+
+def _extension_action(action: dict) -> dict:
+    common = {
+        "actionId": action["action_id"],
+        "kind": action["kind"],
+        "classification": action["classification"],
+        "displayLabel": action["display_label"],
+    }
+    if action["kind"] in {
+        "add_employment_section", "add_education_section",
+    }:
+        return {**common, "controlId": action["control_id"]}
+    result = {
+        **common,
+        "fieldId": action["field_id"],
+        "semanticKey": action["semantic_key"],
+        "expectedValueDigest": action["expected_value_digest"],
+    }
+    if action["kind"] == "set_text":
+        result["value"] = action["value"]
+    elif action["kind"] == "set_select":
+        result.update({
+            "optionValueHash": action["option_value_hash"],
+            "optionDisplayLabel": action["option_display_label"],
+            "expectedOptionDigest": action["expected_option_digest"],
+        })
+    elif action["kind"] == "set_checked":
+        result["checked"] = action["checked"]
+    else:
+        raise AssertionError(f"Unexpected fixture action: {action['kind']}")
+    return result
 
 
 def _fixture_page(browser, *, url: str, fixture: str, fixture_root=FIXTURES):
@@ -443,6 +476,170 @@ def test_real_chromium_fill_file_events_undo_stale_and_submit_safety():
         browser.close()
 
 
+def test_real_chromium_country_phone_inventory_preview_and_fill():
+    """Exercise extension inventory, server mapping, and fill on local fixtures."""
+    assert HARNESS.is_file(), "Run `npm run extension:build` before browser tests"
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+
+        greenhouse_url = (
+            "https://job-boards.greenhouse.io/sample-board/jobs/987654"
+        )
+        greenhouse, unexpected_greenhouse = _fixture_page(
+            browser,
+            url=greenhouse_url,
+            fixture="greenhouse_country_phone.html",
+        )
+        greenhouse.evaluate(
+            """
+            window.__jobifySubmitCount = 0;
+            window.__jobifyFinalClickCount = 0;
+            document.querySelector('form').addEventListener('submit', event => {
+              window.__jobifySubmitCount += 1;
+              event.preventDefault();
+            });
+            document.querySelector('#submit-application').addEventListener(
+              'click', () => { window.__jobifyFinalClickCount += 1; }
+            );
+            """
+        )
+        greenhouse_inventory = greenhouse.evaluate(
+            "salt => window.__jobifyTestHarness.inventory(salt)", SALT
+        )
+        greenhouse_wire = greenhouse.evaluate(
+            "window.__jobifyTestHarness.wirePreviewRequest()"
+        )
+        assert compute_form_fingerprint(
+            target=greenhouse_wire["target"],
+            adapter=greenhouse_wire["adapter"],
+            inventory=greenhouse_wire["inventory"],
+        ) == greenhouse_wire["form_fingerprint"]
+        greenhouse_preview = build_preview(
+            facts={
+                "contact": {
+                    "phone": "+919876543210",
+                    "phone_country": "IN",
+                },
+                "eligibility": {
+                    "countries": [{
+                        "country": "IN",
+                        "work_authorized": True,
+                        "sponsorship_required": False,
+                    }],
+                },
+            },
+            sensitive_facts={},
+            inventory=greenhouse_wire["inventory"],
+            source="greenhouse",
+            source_scope="sample-board",
+            application_country="IN",
+        )
+        greenhouse_actions = [
+            _extension_action(action)
+            for action in greenhouse_preview["actions"]
+        ]
+        assert {action["semanticKey"] for action in greenhouse_actions} == {
+            "phone_country", "phone_national_number", "work_authorization:IN",
+        }
+        greenhouse_result = greenhouse.evaluate(
+            "input => window.__jobifyTestHarness.apply(input)",
+            {
+                "expectedFormFingerprint": greenhouse_inventory[
+                    "formFingerprint"
+                ],
+                "actions": greenhouse_actions,
+            },
+        )
+        assert greenhouse_result["status"] == "filled"
+        assert greenhouse.locator("#dial-code").input_value() == "+91"
+        assert greenhouse.locator("#national-phone").input_value() == (
+            "9876543210"
+        )
+        assert greenhouse.locator("#india-authorization").input_value() == "yes"
+        assert greenhouse.evaluate(
+            "[window.__jobifySubmitCount, window.__jobifyFinalClickCount]"
+        ) == [0, 0]
+        assert greenhouse.evaluate("window.__jobifyTestHarness.undo()") == {
+            "restored": 3,
+            "failed": 0,
+        }
+        assert unexpected_greenhouse == []
+
+        lever_url = f"https://jobs.lever.co/sample-board/{LEVER_ID}/apply"
+        lever, unexpected_lever = _fixture_page(
+            browser,
+            url=lever_url,
+            fixture="lever_country_phone.html",
+        )
+        lever.evaluate(
+            """
+            window.__jobifyFinalClickCount = 0;
+            document.querySelector('#btn-submit').addEventListener(
+              'click', () => { window.__jobifyFinalClickCount += 1; }
+            );
+            """
+        )
+        lever_inventory = lever.evaluate(
+            "salt => window.__jobifyTestHarness.inventory(salt)", SALT
+        )
+        lever_wire = lever.evaluate(
+            "window.__jobifyTestHarness.wirePreviewRequest()"
+        )
+        assert compute_form_fingerprint(
+            target=lever_wire["target"],
+            adapter=lever_wire["adapter"],
+            inventory=lever_wire["inventory"],
+        ) == lever_wire["form_fingerprint"]
+        lever_preview = build_preview(
+            facts={
+                "contact": {
+                    "phone": "+919876543210",
+                    "phone_country": "IN",
+                },
+                "eligibility": {
+                    "countries": [{
+                        "country": "US",
+                        "work_authorized": True,
+                        "sponsorship_required": False,
+                    }],
+                },
+            },
+            sensitive_facts={},
+            inventory=lever_wire["inventory"],
+            source="lever",
+            source_scope="sample-board",
+            application_country="US",
+        )
+        lever_actions = [
+            _extension_action(action) for action in lever_preview["actions"]
+        ]
+        assert lever_actions
+        assert all(
+            action["semanticKey"] not in {
+                "phone_country", "phone_national_number",
+            }
+            for action in lever_actions
+        )
+        assert {
+            action["semanticKey"] for action in lever_actions
+        } == {"work_authorization:US", "work_authorization"}
+        lever_result = lever.evaluate(
+            "input => window.__jobifyTestHarness.apply(input)",
+            {
+                "expectedFormFingerprint": lever_inventory["formFingerprint"],
+                "actions": lever_actions,
+            },
+        )
+        assert lever_result["status"] == "filled"
+        assert lever.locator("#us-authorization").input_value() == "yes"
+        assert lever.locator("#generic-authorization").input_value() == "yes"
+        assert lever.locator("#calling-code").input_value() == ""
+        assert lever.locator("#national-number").input_value() == ""
+        assert lever.evaluate("window.__jobifyFinalClickCount") == 0
+        assert unexpected_lever == []
+        browser.close()
+
+
 def test_sidepanel_keeps_undo_when_result_audit_fails():
     """A post-mutation audit failure must not reopen Fill or strand Undo."""
     panel_script = SIDEPANEL_DIST / "sidepanel.js"
@@ -515,7 +712,7 @@ def test_sidepanel_keeps_undo_when_result_audit_fails():
                             origin: 'http://127.0.0.1:8000',
                             installationId: 'installation-1',
                             pairingId: 'pairing-1',
-                            extensionVersion: '0.5.5',
+                            extensionVersion: '0.5.6',
                           });
                         case 'GET_SESSION':
                           return success({ bridge_enabled: true, profile_ready: true });
@@ -532,6 +729,8 @@ def test_sidepanel_keeps_undo_when_result_audit_fails():
                               formFingerprint: 'a'.repeat(64),
                               planFingerprint: 'b'.repeat(64),
                               profileRevisionId: 'profile-revision-1',
+                              applicationCountry: 'IN',
+                              mappingContractVersion: 2,
                               job: {
                                 id: 1,
                                 title: 'Synthetic Role',

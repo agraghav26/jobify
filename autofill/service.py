@@ -27,7 +27,7 @@ from .contracts import (
     validate_uuid,
 )
 from .documents import get_document_version, read_document_version
-from .mapping import build_preview, validate_inventory
+from .mapping import MAPPING_CONTRACT_VERSION, build_preview, validate_inventory
 from .pairing import authenticate_pairing
 from .profile import (
     _transaction,
@@ -173,6 +173,7 @@ def _selection_snapshot(conn: sqlite3.Connection, job_id: int) -> dict[str, Any]
     revision = get_profile_revision(conn, revision_id, include_sensitive=True)
     snapshot: dict[str, Any] = {
         "profile": revision,
+        "application_country": selection.get("application_country"),
         "resume_document_version_id": selection.get("resume_document_version_id"),
         "cover_letter_document_version_id": selection.get("cover_letter_document_version_id"),
     }
@@ -199,6 +200,7 @@ def _selection_matches(conn: sqlite3.Connection, session: Mapping[str, Any]) -> 
         return False
     return (
         selection["profile"]["id"] == session["profile_revision_id"]
+        and selection.get("application_country") == session.get("application_country")
         and selection.get("resume_document_version_id") == session["resume_document_version_id"]
         and selection.get("cover_letter_document_version_id") == session["cover_letter_document_version_id"]
     )
@@ -292,6 +294,8 @@ def _preview_wire_response(
         "form_fingerprint": session["form_fingerprint"],
         "plan_fingerprint": session["plan_fingerprint"],
         "profile_revision_id": profile_revision_id,
+        "application_country": session.get("application_country"),
+        "mapping_contract_version": session.get("mapping_contract_version"),
         "job": {
             "id": int(job["id"]), "title": str(job["title"])[:500],
             "company": job["company_name"] or "Unknown company",
@@ -354,6 +358,7 @@ def create_autofill_preview(
         inventory=inventory,
         source=parsed_target.source,
         source_scope=parsed_target.source_scope,
+        application_country=selection.get("application_country"),
         selected_documents=selected_documents,
     )
     document_hashes = sorted([
@@ -363,6 +368,8 @@ def create_autofill_preview(
     plan_fingerprint = canonical_hash({
         "formFingerprint": form_fingerprint,
         "profileRevisionId": profile["id"],
+        "applicationCountry": selection.get("application_country"),
+        "mappingContractVersion": preview["mapping_contract_version"],
         "documentHashes": document_hashes,
         "actionIds": [action["action_id"] for action in preview["actions"]],
     })
@@ -422,19 +429,23 @@ def create_autofill_preview(
                    id, pairing_id, job_id, source, source_scope, source_job_id,
                    application_origin, application_path, adapter_version,
                    profile_revision_id, resume_document_version_id,
-                   cover_letter_document_version_id, form_fingerprint, plan_fingerprint,
+                   cover_letter_document_version_id, application_country,
+                   mapping_contract_version,
+                   form_fingerprint, plan_fingerprint,
                    preview_idempotency_hash, preview_payload_hash,
                    status, ready_count, review_count, missing_count, sensitive_count,
                    unsupported_count, eligible_action_ids_json, sensitive_action_ids_json,
                    default_action_ids_json, document_action_ids_json,
                    expires_at, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preview_ready',
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'preview_ready',
                          ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 session_id, pairing["id"], job["id"], parsed_target.source,
                 parsed_target.source_scope, parsed_target.source_job_id,
                 parsed_target.origin, parsed_target.path, adapter_name, profile["id"],
                 selected_document_ids["resume"], selected_document_ids["cover_letter"],
+                selection.get("application_country"),
+                preview["mapping_contract_version"],
                 form_fingerprint, plan_fingerprint, idempotency_hash,
                 request_payload_hash, counts["ready"], counts["review"],
                 counts["missing"], counts["sensitive"], counts["unsupported"],
@@ -493,6 +504,11 @@ def approve_autofill_preview(
         conn, token=bearer_token, extension_origin=extension_origin, now=now
     )
     session = _owned_session(conn, session_id, pairing["id"])
+    if session.get("mapping_contract_version") != MAPPING_CONTRACT_VERSION:
+        raise AutofillStaleError(
+            "Preview mapping contract changed; create a new preview",
+            reason_code="mapping_contract_changed",
+        )
     instant = _instant(now)
     if parse_utc(session["expires_at"]) < instant:
         with _transaction(conn):
@@ -636,6 +652,7 @@ def _authorize_capability(
     instant = _instant(now)
     valid = (
         session["status"] in {"approved", "filling"}
+        and session.get("mapping_contract_version") == MAPPING_CONTRACT_VERSION
         and (
             approval_id is None
             or session["approval_id"] == validate_uuid(approval_id, field="Approval ID")

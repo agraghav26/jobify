@@ -73,6 +73,7 @@ def _profile_payload(*, expected_revision: int, first_name: str = "Ada") -> dict
             "contact": {
                 "email": "ada@example.test",
                 "phone": "+919876543210",
+                "phone_country": "IN",
                 "city": "Bengaluru",
                 "country": "IN",
             },
@@ -84,8 +85,11 @@ def _profile_payload(*, expected_revision: int, first_name: str = "Ada") -> dict
                 }],
             },
             "eligibility": {
-                "work_authorized": True,
-                "sponsorship_required": False,
+                "countries": [{
+                    "country": "IN",
+                    "work_authorized": True,
+                    "sponsorship_required": False,
+                }],
             },
             "availability": {"available_from": "2026-09-01"},
             "employment": [],
@@ -131,19 +135,19 @@ def _pair(client: TestClient) -> tuple[str, str, str]:
     assert attempt.json()["code"].count(".") == 1
     installation_id = str(uuid.uuid4())
     exchange = client.post(
-        "/api/extension/v1/pairings/exchange",
-        headers={"Origin": EXTENSION_ORIGIN, "X-Jobify-Protocol": "1"},
+        "/api/extension/v2/pairings/exchange",
+        headers={"Origin": EXTENSION_ORIGIN, "X-Jobify-Protocol": "2"},
         json={
             "code": attempt.json()["code"],
             "installation_id": installation_id,
-            "extension_version": "0.5.5",
-            "protocol_version": 1,
+            "extension_version": "0.5.6",
+            "protocol_version": 2,
         },
     )
     assert exchange.status_code == 201, exchange.text
     body = exchange.json()
     assert body["origin"] == "http://127.0.0.1:8000"
-    assert body["protocol_version"] == 1
+    assert body["protocol_version"] == 2
     return body["pairing_id"], body["access_token"], installation_id
 
 
@@ -151,7 +155,7 @@ def _extension_headers(token: str, installation_id: str, **extra: str) -> dict[s
     return {
         "Origin": EXTENSION_ORIGIN,
         "Authorization": f"Bearer {token}",
-        "X-Jobify-Protocol": "1",
+        "X-Jobify-Protocol": "2",
         "X-Jobify-Installation": installation_id,
         **extra,
     }
@@ -201,13 +205,15 @@ def test_profile_sensitive_projection_and_second_revision(autofill_client):
     assert "Start year and month" in page.text
     assert "existing YYYY-MM-DD values remain supported" in page.text
     assert "Approve &amp; save profile" in page.text
+    assert "Phone country/region" in page.text
+    assert "Work eligibility and preferences" in page.text
     assert "profile-review-approved" not in page.text
     assert "stored as plaintext in your private local SQLite database" in page.text
     assert '"includeIndicatorStyles":false' in page.text
 
 
 def test_managed_document_import_and_job_selection(autofill_client):
-    client, _database, documents, job_id = autofill_client
+    client, database, documents, job_id = autofill_client
     profile = client.post(
         "/api/application-profile/revisions", json=_profile_payload(expected_revision=0)
     ).json()
@@ -232,6 +238,7 @@ def test_managed_document_import_and_job_selection(autofill_client):
         f"/api/jobs/{job_id}/application-selection",
         json={
             "profile_revision_id": profile["id"],
+            "application_country": "in",
             "resume_document_version_id": version.json()["id"],
             "cover_letter_document_version_id": None,
             "expected_revision": inherited["revision"],
@@ -239,6 +246,65 @@ def test_managed_document_import_and_job_selection(autofill_client):
     )
     assert selected.status_code == 200, selected.text
     assert selected.json()["resume_document_version_id"] == version.json()["id"]
+    assert selected.json()["application_country"] == "IN"
+
+    invalid_country = client.put(
+        f"/api/jobs/{job_id}/application-selection",
+        json={
+            "profile_revision_id": profile["id"],
+            "application_country": "ZZ",
+            "resume_document_version_id": version.json()["id"],
+            "cover_letter_document_version_id": None,
+            "expected_revision": selected.json()["revision"],
+        },
+    )
+    assert invalid_country.status_code == 422
+    assert "recognized ISO alpha-2" in invalid_country.json()["detail"]
+
+    compatible_update = client.put(
+        f"/api/jobs/{job_id}/application-selection",
+        json={
+            "profile_revision_id": profile["id"],
+            "resume_document_version_id": version.json()["id"],
+            "cover_letter_document_version_id": None,
+            "expected_revision": selected.json()["revision"],
+        },
+    )
+    assert compatible_update.status_code == 200, compatible_update.text
+    assert compatible_update.json()["application_country"] == "IN"
+
+    cleared = client.put(
+        f"/api/jobs/{job_id}/application-selection",
+        json={
+            "profile_revision_id": profile["id"],
+            "application_country": None,
+            "resume_document_version_id": version.json()["id"],
+            "cover_letter_document_version_id": None,
+            "expected_revision": compatible_update.json()["revision"],
+        },
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["application_country"] is None
+    assert cleared.json()["revision"] == compatible_update.json()["revision"] + 1
+    conn = get_connection(database)
+    assert conn.execute(
+        "SELECT application_country FROM job_application_selections WHERE job_id=?",
+        (job_id,),
+    ).fetchone()[0] is None
+    conn.close()
+
+    restored = client.put(
+        f"/api/jobs/{job_id}/application-selection",
+        json={
+            "profile_revision_id": profile["id"],
+            "application_country": "IN",
+            "resume_document_version_id": version.json()["id"],
+            "cover_letter_document_version_id": None,
+            "expected_revision": cleared.json()["revision"],
+        },
+    )
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["application_country"] == "IN"
 
     second_pdf = b"%PDF-1.4\n1 0 obj\n<</Type/Catalog>>\nendobj\n%%EOF\n"
     second = client.post(
@@ -261,10 +327,12 @@ def test_managed_document_import_and_job_selection(autofill_client):
     # A new immutable version does not silently move a job's pinned selection.
     unchanged = client.get(f"/api/jobs/{job_id}/application-selection").json()
     assert unchanged["resume_document_version_id"] == version.json()["id"]
+    assert unchanged["application_country"] == "IN"
     job_page = client.get(f"/jobs/{job_id}", headers={"Accept": "text/html"})
     assert job_page.status_code == 200
     assert f'value="{version.json()["id"]}" selected' in job_page.text
     assert f'value="{second.json()["id"]}"' in job_page.text
+    assert '<option value="IN" selected>India (IN)</option>' in job_page.text
     profile_page = client.get("/application-profile", headers={"Accept": "text/html"})
     assert "2 immutable versions" in profile_page.text
     assert "Add a new immutable version" in profile_page.text
@@ -445,7 +513,7 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
         target=target, adapter="greenhouse_v1", inventory=inventory
     )
     preview = client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
         json={
             "target": target,
@@ -459,11 +527,11 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
     assert action["kind"] == "upload_document"
 
     document_url = (
-        f"/api/extension/v1/previews/{preview['preview_id']}/document/resume"
+        f"/api/extension/v2/previews/{preview['preview_id']}/document/resume"
     )
     assert client.get(document_url, headers=headers).status_code == 412
     approved = client.post(
-        f"/api/extension/v1/previews/{preview['preview_id']}/approve",
+        f"/api/extension/v2/previews/{preview['preview_id']}/approve",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
         json={
             "form_fingerprint": fingerprint,
@@ -517,21 +585,21 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     missing_protocol = dict(headers)
     missing_protocol.pop("X-Jobify-Protocol")
     assert client.get(
-        "/api/extension/v1/session", headers=missing_protocol
+        "/api/extension/v2/session", headers=missing_protocol
     ).status_code == 426
     wrong_installation = dict(headers)
     wrong_installation["X-Jobify-Installation"] = str(uuid.uuid4())
     assert client.get(
-        "/api/extension/v1/session", headers=wrong_installation
+        "/api/extension/v2/session", headers=wrong_installation
     ).status_code == 403
 
-    session = client.get("/api/extension/v1/session", headers=headers)
+    session = client.get("/api/extension/v2/session", headers=headers)
     assert session.status_code == 200
     assert session.json() == {
         "pairing_id": pairing_id,
         "bridge_enabled": True,
         "profile_ready": True,
-        "protocol_version": 1,
+        "protocol_version": 2,
     }
 
     target = {
@@ -571,7 +639,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         "inventory": inventory,
     }
     preview = client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": preview_key},
         json=preview_request,
     )
@@ -579,8 +647,11 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     preview_body = preview.json()
     assert set(preview_body) == {
         "preview_id", "expires_at", "form_fingerprint", "plan_fingerprint",
-        "profile_revision_id", "job", "actions", "unresolved",
+        "profile_revision_id", "application_country", "mapping_contract_version",
+        "job", "actions", "unresolved",
     }
+    assert preview_body["application_country"] is None
+    assert preview_body["mapping_contract_version"] == 2
     assert preview_body["job"]["id"] == job_id
     assert len(preview_body["actions"]) == 1
     action = preview_body["actions"][0]
@@ -590,12 +661,12 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     rejected_extra = dict(preview_request)
     rejected_extra["raw_form_body"] = "must never be accepted"
     assert client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
         json=rejected_extra,
     ).status_code == 422
     replayed_preview = client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": preview_key},
         json=preview_request,
     )
@@ -606,7 +677,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         datetime.now(timezone.utc) + timedelta(seconds=1)
     ).isoformat()
     assert client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": preview_key},
         json=changed_preview,
     ).status_code == 409
@@ -619,7 +690,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         "sensitive_action_ids": [],
     }
     approve = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/approve",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/approve",
         headers={**headers, "Idempotency-Key": approval_key},
         json=approval_request,
     )
@@ -628,7 +699,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     assert approved["approved_action_ids"] == [action["action_id"]]
     assert "actions" not in approved
     approval_replay = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/approve",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/approve",
         headers={**headers, "Idempotency-Key": approval_key},
         json=approval_request,
     )
@@ -648,7 +719,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         "validation_count": 0,
     }
     result = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/result",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/result",
         headers={
             **headers,
             "Idempotency-Key": result_key,
@@ -659,7 +730,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     assert result.status_code == 200, result.text
     assert result.json()["status"] == "filled"
     replayed_result = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/result",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/result",
         headers={
             **headers,
             "Idempotency-Key": result_key,
@@ -677,14 +748,14 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         "failed_count": 1,
     }
     undo = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/undo",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/undo",
         headers={**headers, "Idempotency-Key": undo_key},
         json=undo_body,
     )
     assert undo.status_code == 200, undo.text
     assert undo.json()["status"] == "manual_fallback"
     undo_replay = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/undo",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/undo",
         headers={**headers, "Idempotency-Key": undo_key},
         json=undo_body,
     )
@@ -693,7 +764,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
     conflicting_undo["restored_count"] = 1
     conflicting_undo["failed_count"] = 0
     assert client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/undo",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/undo",
         headers={**headers, "Idempotency-Key": undo_key},
         json=conflicting_undo,
     ).status_code == 409
@@ -707,14 +778,14 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
         "idempotency_key": key,
     }
     confirmed = client.post(
-        "/api/extension/v1/applications/confirm",
+        "/api/extension/v2/applications/confirm",
         headers={**headers, "Idempotency-Key": key},
         json=confirm_body,
     )
     assert confirmed.status_code == 200, confirmed.text
     assert confirmed.json()["job_status"] == "applied"
     repeated = client.post(
-        "/api/extension/v1/applications/confirm",
+        "/api/extension/v2/applications/confirm",
         headers={**headers, "Idempotency-Key": key},
         json=confirm_body,
     )
@@ -730,7 +801,7 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
 
     revoked = client.post(f"/api/autofill/pairings/{pairing_id}/revoke")
     assert revoked.status_code == 200
-    assert client.get("/api/extension/v1/session", headers=headers).status_code == 401
+    assert client.get("/api/extension/v2/session", headers=headers).status_code == 401
 
 
 def test_bridge_preserves_incomplete_rollback_manual_fallback(autofill_client):
@@ -772,7 +843,7 @@ def test_bridge_preserves_incomplete_rollback_manual_fallback(autofill_client):
         target=target, adapter="greenhouse_v1", inventory=inventory
     )
     preview = client.post(
-        "/api/extension/v1/previews",
+        "/api/extension/v2/previews",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
         json={
             "target": target,
@@ -787,7 +858,7 @@ def test_bridge_preserves_incomplete_rollback_manual_fallback(autofill_client):
     action_ids = [action["action_id"] for action in preview_body["actions"]]
     assert len(action_ids) == 2
     approval = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/approve",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/approve",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
         json={
             "form_fingerprint": fingerprint,
@@ -799,7 +870,7 @@ def test_bridge_preserves_incomplete_rollback_manual_fallback(autofill_client):
     assert approval.status_code == 200, approval.text
     approved = approval.json()
     result = client.post(
-        f"/api/extension/v1/previews/{preview_body['preview_id']}/result",
+        f"/api/extension/v2/previews/{preview_body['preview_id']}/result",
         headers={
             **headers,
             "Idempotency-Key": str(uuid.uuid4()),
@@ -846,13 +917,13 @@ def test_bridge_disabled_and_wrong_origin_fail_closed(tmp_path, monkeypatch):
     with TestClient(app, base_url="http://127.0.0.1:8000") as client:
         assert client.post("/api/autofill/pairing-attempts").status_code == 503
         assert client.post(
-            "/api/extension/v1/pairings/exchange",
+            "/api/extension/v2/pairings/exchange",
             headers={"Origin": "https://evil.example"},
             json={
                 "code": "not-a-code",
                 "installation_id": str(uuid.uuid4()),
-                "extension_version": "0.5.5",
-                "protocol_version": 1,
+                "extension_version": "0.5.6",
+                "protocol_version": 2,
             },
         ).status_code == 403
     app.dependency_overrides.clear()

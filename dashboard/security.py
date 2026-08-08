@@ -24,7 +24,7 @@ from core.config import get_settings
 CSRF_COOKIE = "jobify_csrf"
 CSRF_HEADER = "x-csrf-token"
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
-_EXTENSION_PREFIX = "/api/extension/v1"
+_EXTENSION_PREFIX = "/api/extension/v2"
 _EXTENSION_ORIGIN = re.compile(r"^chrome-extension://[a-p]{32}$")
 
 
@@ -45,7 +45,7 @@ def is_extension_origin(value: str | None) -> bool:
 
 
 def _is_bridge_path(path: str) -> bool:
-    """Match protocol v1 itself or descendants, never lookalike prefixes."""
+    """Match protocol v2 itself or descendants, never lookalike prefixes."""
     return path == _EXTENSION_PREFIX or path.startswith(_EXTENSION_PREFIX + "/")
 
 

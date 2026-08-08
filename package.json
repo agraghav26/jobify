@@ -1,7 +1,7 @@
 {
   "name": "jobify-local-assets",
   "private": true,
-  "version": "0.5.5",
+  "version": "0.5.6",
   "scripts": {
     "assets": "tailwindcss -c tailwind.config.js -i dashboard/static/css/tailwind.input.css -o dashboard/static/css/tailwind.css --minify && mkdir -p dashboard/static/vendor && cp node_modules/htmx.org/dist/htmx.min.js dashboard/static/vendor/htmx-2.0.4.min.js",
     "extension:typecheck": "tsc -p extension/tsconfig.json",

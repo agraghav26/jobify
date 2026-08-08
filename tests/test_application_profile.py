@@ -8,6 +8,7 @@ import uuid
 import pytest
 
 from autofill.contracts import AutofillConflictError, AutofillValidationError
+from autofill.countries import COUNTRIES, COUNTRY_CHOICES, COUNTRY_NAMES
 from autofill.profile import (
     activate_profile_revision,
     create_profile_revision,
@@ -53,7 +54,7 @@ def _sensitive():
     }]}
 
 
-def test_fresh_v5_has_empty_profile_state_and_no_fabricated_history(tmp_path):
+def test_fresh_v6_has_empty_profile_state_and_no_fabricated_history(tmp_path):
     conn = _connection(tmp_path)
     state = get_profile_state(conn)
     assert state["revision"] == 0
@@ -232,3 +233,116 @@ def test_other_links_require_explicit_unique_names_and_public_https_urls(tmp_pat
             create_profile_revision(
                 conn, facts=facts, expected_state_revision=1, now=NOW,
             )
+
+
+def test_country_catalog_is_complete_deterministic_and_independent_of_the_host():
+    assert len(COUNTRIES) == 249
+    assert tuple(code for code, _name in COUNTRIES) == tuple(sorted(COUNTRY_NAMES))
+    assert COUNTRY_NAMES["IN"] == "India"
+    assert COUNTRY_NAMES["US"] == "United States"
+    assert COUNTRY_CHOICES == tuple(
+        sorted(COUNTRIES, key=lambda item: (item[1].casefold(), item[0]))
+    )
+
+
+@pytest.mark.parametrize("field", ["country", "phone_country"])
+@pytest.mark.parametrize("code", ["ZZ", "USA", "1N"])
+def test_contact_country_fields_require_real_iso_alpha_2_codes(field, code):
+    contact = {field: code}
+    if field == "phone_country":
+        contact["phone"] = "+919876543210"
+    with pytest.raises(AutofillValidationError, match=rf"contact\.{field}"):
+        validate_profile_payload({"contact": contact})
+
+
+def test_phone_country_is_canonical_and_only_allowed_with_an_e164_phone():
+    normalized = validate_profile_payload({
+        "contact": {
+            "phone": "+919876543210",
+            "phone_country": "in",
+        }
+    })
+    assert normalized["facts"]["contact"] == {
+        "phone": "+919876543210",
+        "phone_country": "IN",
+    }
+
+    with pytest.raises(AutofillValidationError, match="requires an E.164"):
+        validate_profile_payload({"contact": {"phone_country": "IN"}})
+    with pytest.raises(AutofillValidationError, match="E.164 format"):
+        validate_profile_payload({
+            "contact": {"phone": "9876543210", "phone_country": "IN"}
+        })
+
+
+def test_country_scoped_eligibility_is_canonical_and_country_sorted():
+    normalized = validate_profile_payload({
+        "contact": {"country": "in"},
+        "eligibility": {
+            "countries": [
+                {"country": "us", "work_authorized": False},
+                {
+                    "country": "IN",
+                    "work_authorized": True,
+                    "sponsorship_required": False,
+                },
+            ]
+        },
+    })
+    assert normalized["facts"]["contact"]["country"] == "IN"
+    assert normalized["facts"]["eligibility"]["countries"] == [
+        {
+            "country": "IN",
+            "work_authorized": True,
+            "sponsorship_required": False,
+        },
+        {"country": "US", "work_authorized": False},
+    ]
+
+
+def test_country_scoped_eligibility_rejects_duplicates_and_incomplete_rows():
+    with pytest.raises(AutofillValidationError, match="recognized ISO alpha-2"):
+        validate_profile_payload({
+            "eligibility": {"countries": [
+                {"country": "ZZ", "work_authorized": True},
+            ]}
+        })
+    with pytest.raises(AutofillValidationError, match="Duplicate eligibility country"):
+        validate_profile_payload({
+            "eligibility": {"countries": [
+                {"country": "IN", "work_authorized": True},
+                {"country": "in", "sponsorship_required": False},
+            ]}
+        })
+    with pytest.raises(AutofillValidationError, match="must include"):
+        validate_profile_payload({
+            "eligibility": {"countries": [{"country": "IN"}]}
+        })
+    with pytest.raises(AutofillValidationError, match="must be boolean"):
+        validate_profile_payload({
+            "eligibility": {"countries": [
+                {"country": "IN", "work_authorized": "yes"},
+            ]}
+        })
+
+
+def test_legacy_global_eligibility_and_phone_round_trip_under_contract_v1(tmp_path):
+    conn = _connection(tmp_path)
+    legacy_facts = _facts()
+    legacy_facts["eligibility"] = {
+        "work_authorized": True,
+        "sponsorship_required": False,
+        "relocation": True,
+        "travel": False,
+    }
+    revision = create_profile_revision(
+        conn, facts=legacy_facts, expected_state_revision=0, now=NOW,
+    )
+    stored = get_profile_revision(conn, revision["id"], include_sensitive=True)
+    assert stored["contract_version"] == 1
+    assert stored["facts"]["contact"]["phone"] == "+919876543210"
+    assert "phone_country" not in stored["facts"]["contact"]
+    assert stored["facts"]["eligibility"] == legacy_facts["eligibility"]
+    assert validate_profile_payload(
+        stored["facts"], stored["sensitive_facts"]
+    )["facts"] == stored["facts"]

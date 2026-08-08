@@ -36,6 +36,15 @@
                 {% endfor %}
             </select>
         </label>
+        <label>Application country
+            <select name="application_country" required>
+                <option value="">Select the country for this job</option>
+                {% for code, name in country_choices %}
+                <option value="{{ code }}" {% if application_selection.application_country == code %}selected{% endif %}>{{ name }} ({{ code }})</option>
+                {% endfor %}
+            </select>
+            <span class="block mt-1 text-xs text-gray-500">Used only to choose the matching saved work-authorization facts. Jobify never guesses this from the job location.</span>
+        </label>
         <label>Resume
             <select name="resume_document_version_id">
                 <option value="">No resume selected</option>

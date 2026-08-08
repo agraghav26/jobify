@@ -1,7 +1,8 @@
 import { normalizeFieldText } from "./field_policy";
 
-export const PROTOCOL_VERSION = 1 as const;
-export const EXTENSION_VERSION = "0.5.5";
+export const PROTOCOL_VERSION = 2 as const;
+export const MAPPING_CONTRACT_VERSION = 2 as const;
+export const EXTENSION_VERSION = "0.5.6";
 export const DEFAULT_JOBIFY_ORIGIN = "http://127.0.0.1:8000";
 
 export type AtsPlatform = "greenhouse" | "lever";
@@ -133,6 +134,8 @@ export interface PreviewResponse {
   formFingerprint: string;
   planFingerprint: string;
   profileRevisionId: string;
+  applicationCountry: string | null;
+  mappingContractVersion: number;
   job: {
     id: number;
     title: string;
@@ -188,7 +191,8 @@ export interface PairingState {
 
 const ALLOWED_RESPONSE_KEYS = new Set([
   "previewId", "expiresAt", "formFingerprint", "planFingerprint",
-  "profileRevisionId", "job", "actions", "unresolved",
+  "profileRevisionId", "applicationCountry", "mappingContractVersion",
+  "job", "actions", "unresolved",
 ]);
 
 export function assertPreviewResponse(value: unknown): asserts value is PreviewResponse {
@@ -201,6 +205,15 @@ export function assertPreviewResponse(value: unknown): asserts value is PreviewR
   assertSha256(value.formFingerprint, "form_fingerprint");
   assertSha256(value.planFingerprint, "plan_fingerprint");
   assertString(value.profileRevisionId, "profile_revision_id");
+  if (value.applicationCountry !== null && (
+    typeof value.applicationCountry !== "string" ||
+    !/^[A-Z]{2}$/.test(value.applicationCountry)
+  )) {
+    throw new Error("invalid_application_country");
+  }
+  if (value.mappingContractVersion !== MAPPING_CONTRACT_VERSION) {
+    throw new Error("invalid_mapping_contract_version");
+  }
   if (!isRecord(value.job) || !Array.isArray(value.actions) || !Array.isArray(value.unresolved) ||
     value.actions.length > 300 || value.unresolved.length > 300) {
     throw new Error("invalid_preview_response_shape");
@@ -238,7 +251,10 @@ export function assertFillAction(value: unknown): asserts value is FillAction {
   assertString(value.displayLabel, "display_label");
   if (["set_text", "set_select", "set_checked", "upload_document"].includes(value.kind)) {
     assertSha256(value.fieldId, "field_id");
-    if (typeof value.semanticKey !== "string" || !/^[a-z][a-z0-9_.:-]{0,255}$/.test(value.semanticKey)) {
+    if (typeof value.semanticKey !== "string" || !(
+      /^[a-z][a-z0-9_.:-]{0,255}$/.test(value.semanticKey) ||
+      /^(?:work_authorization|sponsorship):[A-Z]{2}$/.test(value.semanticKey)
+    )) {
       throw new Error("invalid_semantic_key");
     }
     assertSha256(value.expectedValueDigest, "expected_value_digest");

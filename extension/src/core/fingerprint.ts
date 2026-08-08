@@ -83,12 +83,16 @@ export async function formFingerprint(input: {
 export async function planFingerprint(input: {
   formFingerprint: string;
   profileRevisionId: string;
+  applicationCountry: string | null;
+  mappingContractVersion: number;
   documentHashes: string[];
   actionIds: string[];
 }): Promise<string> {
   return sha256Hex(canonicalJson({
     formFingerprint: input.formFingerprint,
     profileRevisionId: input.profileRevisionId,
+    applicationCountry: input.applicationCountry,
+    mappingContractVersion: input.mappingContractVersion,
     documentHashes: [...input.documentHashes].sort(),
     actionIds: input.actionIds,
   }));

@@ -13,15 +13,15 @@ testing, and privacy boundaries. The roadmap must never be read as evidence that
 feature exists or a decision is approved. Maintain the complete documentation set
 according to the repository instructions.
 
-The current Phase 5.5 boundary has four local trust zones:
+The current Phase 5.5.1 boundary has four local trust zones:
 
 1. SQLite stores the authoritative immutable profile revisions, document metadata,
-   per-job selections, pairing hashes, sanitized autofill events, and one confirmed
-   submission per job.
+   per-job selections (including explicit application country), pairing hashes,
+   sanitized autofill events, and one confirmed submission per job.
 2. Managed private storage keeps immutable PDF/DOCX bytes under opaque names. The
    database and this directory must be backed up and restored together.
 3. The localhost dashboard owns profile/document management and exposes an
-   opt-in, versioned extension bridge restricted to one exact loopback origin,
+   opt-in protocol-v2 extension bridge restricted to one exact loopback origin,
    paired Chromium origins, bearer hashes, installation IDs, and short-lived fill
    capabilities.
 4. The Manifest V3 extension inventories only the active supported application tab,
@@ -32,3 +32,12 @@ The current Phase 5.5 boundary has four local trust zones:
 documents, sanitized audit, and explicit application confirmation. `extension/src/`
 owns the Greenhouse/Lever DOM contracts and fill/undo engine. Scraping, scheduling,
 discovery, source lifecycle, and notifications remain independent of this flow.
+
+Country boundaries are explicit and independent: residence country describes the
+saved address, phone country constrains split-phone mapping, and a job's application
+country selects only the matching country-scoped authorization/sponsorship facts.
+The application country is part of the durable selection, preview session, plan
+fingerprint, and stale-selection fence; no layer derives it from a job location.
+Historical v5 sessions retain null country/mapping provenance and are readable but
+cannot approve or use a fill capability. New sessions bind country and mapping
+contract v2 into the server/extension plan fingerprint.

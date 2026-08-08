@@ -23,6 +23,7 @@ from core.scheduling import automation_summary
 from core.scrape_queue import list_requests
 from notifications.service import list_notifications, notification_summary
 from autofill.documents import list_documents
+from autofill.countries import COUNTRY_CHOICES
 from autofill.pairing import list_pairings
 from autofill.profile import (
     get_job_application_selection,
@@ -140,6 +141,7 @@ def job_detail(
         # remains visible.  The template disables archived versions for new
         # selections while preserving the current selection.
         "application_documents": list_documents(conn, include_archived=True),
+        "country_choices": COUNTRY_CHOICES,
     })
 
 
@@ -156,6 +158,7 @@ def application_profile_page(
         "pairings": list_pairings(conn),
         "bridge_enabled": settings.autofill_bridge_enabled,
         "document_max_mb": settings.application_document_max_bytes // (1024 * 1024),
+        "country_choices": COUNTRY_CHOICES,
     })
 
 

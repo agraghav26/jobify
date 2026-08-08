@@ -13,11 +13,12 @@ import re
 import unicodedata
 from typing import Any, Mapping
 
+from .countries import COUNTRY_NAMES, normalize_country_code
 from .contracts import AutofillValidationError, canonical_hash, canonical_json
 from .field_safety import classify_field_safety
 
 
-MAPPING_CONTRACT_VERSION = 1
+MAPPING_CONTRACT_VERSION = 2
 _CLASSIFICATIONS = frozenset({"ready", "review", "missing", "sensitive", "unsupported"})
 _CONTROL_TYPES = frozenset({
     "text", "email", "tel", "url", "number", "date", "month", "textarea",
@@ -30,22 +31,67 @@ _STANDARD_PATHS: dict[str, tuple[str, ...]] = {
     "preferred_name": ("identity", "preferred_name"),
     "email": ("contact", "email"),
     "phone": ("contact", "phone"),
+    "phone_country": ("contact", "phone_country"),
     "address_line_1": ("contact", "address_line1"),
     "address_line_2": ("contact", "address_line2"),
     "city": ("contact", "city"),
     "region": ("contact", "region"),
     "postal_code": ("contact", "postal_code"),
     "country": ("contact", "country"),
+    "country_name": ("contact", "country"),
     "linkedin_url": ("links", "linkedin"),
     "github_url": ("links", "github"),
     "portfolio_url": ("links", "portfolio"),
     "availability": ("availability", "available_from"),
-    "work_authorization": ("eligibility", "work_authorized"),
-    "sponsorship": ("eligibility", "sponsorship_required"),
 }
-_REVIEW_KEYS = frozenset({"work_authorization", "sponsorship", "compensation"})
+_REVIEW_KEYS = frozenset({"compensation"})
 _FIELD_ID_RE = re.compile(r"^[0-9a-f]{64}$")
 _SEMANTIC_RE = re.compile(r"^[a-z][a-z0-9_.:-]{0,255}$")
+_SCOPED_ELIGIBILITY_SEMANTIC_RE = re.compile(
+    r"^(work_authorization|sponsorship):([A-Z]{2})$"
+)
+_ELIGIBILITY_SEMANTIC_RE = re.compile(
+    r"^(work_authorization|sponsorship)(?::([A-Z]{2}))?$"
+)
+_ELIGIBILITY_QUESTION_RE = re.compile(
+    r"(?:\b(?:legally\s+)?authori[sz]ed\s+to\s+work\b|"
+    r"\bwork\s+authori[sz]ation\b|\bauthori[sz]ation\s+to\s+work\b|"
+    r"\b(?:right|eligible|eligibility)\s+to\s+work\b|\bsponsorship\b)",
+    re.I,
+)
+_GENERIC_ELIGIBILITY_LABELS = {
+    "work_authorization": frozenset({
+        "are you legally authorized to work in this country",
+        "are you authorized to work in this country",
+        "work authorization",
+        "authorized to work",
+    }),
+    "sponsorship": frozenset({
+        "will you now or in the future require sponsorship",
+        "will you require sponsorship",
+        "will you require sponsorship to work in this country",
+        "require sponsorship",
+        "visa sponsorship",
+    }),
+}
+_ELIGIBILITY_COUNTRY_PATTERNS = {
+    "work_authorization": tuple(re.compile(pattern) for pattern in (
+        r"^(?:are you (?:legally )?|legally |)authorized to work in (?:the )?(.+)$",
+        r"^authorization to work in (?:the )?(.+)$",
+        r"^do you have (?:work )?authorization (?:for|in) (?:the )?(.+)$",
+        r"^do you have authorization to work in (?:the )?(.+)$",
+        r"^work authorization (?:for|in) (?:the )?(.+)$",
+        r"^(.+) work authorization$",
+    )),
+    "sponsorship": tuple(re.compile(pattern) for pattern in (
+        r"^will you (?:now or in the future )?require (?:visa )?sponsorship to work in (?:the )?(.+)$",
+        r"^will you (?:now or in the future )?require sponsorship for employment in (?:the )?(.+)$",
+        r"^do you require (?:visa )?sponsorship to work in (?:the )?(.+)$",
+        r"^require (?:visa )?sponsorship to work in (?:the )?(.+)$",
+        r"^visa sponsorship (?:for|in) (?:the )?(.+)$",
+        r"^(.+) visa sponsorship$",
+    )),
+}
 _HASH_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_CONTROL_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
 _DYNAMIC_ALLOWED = {
@@ -152,6 +198,181 @@ def _answer_match(
     return matches[0] if len(matches) == 1 else None
 
 
+_COUNTRY_ALIASES: dict[str, tuple[str, ...]] = {
+    "US": (
+        "united states", "united states of america", "usa", "u.s.", "u.s.a.",
+    ),
+    "GB": ("united kingdom", "great britain", "britain", "uk", "u.k."),
+    "AE": ("united arab emirates", "uae", "u.a.e."),
+    "CZ": ("czech republic", "czechia"),
+    "KR": ("south korea", "korea south"),
+    "TR": ("turkey", "türkiye", "turkiye"),
+    "UM": ("united states minor outlying islands",),
+}
+
+
+def _country_phrases(code: str) -> tuple[str, ...]:
+    canonical = normalize_field_text(COUNTRY_NAMES[code])
+    aliases = tuple(normalize_field_text(item) for item in _COUNTRY_ALIASES.get(code, ()))
+    return tuple(dict.fromkeys((canonical, *aliases)))
+
+
+def _country_text_matches(code: str, value: str) -> bool:
+    normalized = normalize_field_text(value)
+    phrases = set(_country_phrases(code))
+    abbreviations = {code.casefold()} | {
+        phrase for phrase in phrases
+        if " " not in phrase and len(phrase) <= 5
+    }
+    variants = phrases | abbreviations
+    variants.update(
+        f"{phrase} {abbreviation}"
+        for phrase in phrases for abbreviation in abbreviations
+    )
+    variants.update(
+        f"{abbreviation} {phrase}"
+        for phrase in phrases for abbreviation in abbreviations
+    )
+    return normalized in variants
+
+
+def _exact_country_code(
+    value: str, *, allow_bare_alpha2: bool = True,
+) -> str | None:
+    normalized = normalize_field_text(value)
+    if not allow_bare_alpha2 and re.fullmatch(r"[a-z]{2}", normalized):
+        # Two ordinary letters in prose are not enough evidence that the
+        # employer meant an ISO code. Country selectors have a stronger
+        # structural contract and may still use alpha-2 options.
+        return None
+    matches = [code for code in COUNTRY_NAMES if _country_text_matches(code, value)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _exact_country_option(
+    code: str,
+    field: Mapping[str, Any],
+) -> tuple[str, str] | None:
+    matches = [
+        (option["value_hash"], normalize_field_text(option["label"]))
+        for option in field["options"]
+        if _country_text_matches(code, option["label"])
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _phone_country_option(
+    *,
+    phone: str,
+    country: str,
+    field: Mapping[str, Any],
+) -> tuple[tuple[str, str] | None, str | None]:
+    candidates: list[tuple[str, str, str]] = []
+    for option in field["options"]:
+        label = normalize_field_text(option["label"])
+        prefixes = re.findall(r"\+[1-9][0-9]{0,2}(?![0-9])", label)
+        for prefix in prefixes:
+            if phone.startswith(prefix):
+                country_text = label.replace(prefix, " ")
+                if _country_text_matches(country, country_text):
+                    candidates.append((option["value_hash"], label, prefix))
+    # A numeric prefix alone cannot prove a country because calling codes are
+    # shared. The exact visible option must name the explicitly saved region.
+    unique = set(candidates)
+    if len(unique) != 1:
+        return None, None
+    value_hash, label, prefix = next(iter(unique))
+    return (value_hash, label), prefix
+
+
+def _phone_split(
+    facts: Mapping[str, Any],
+    fields: list[Mapping[str, Any]],
+) -> tuple[dict[str, tuple[str, str]], str | None]:
+    contact = facts.get("contact")
+    if not isinstance(contact, Mapping):
+        return {}, None
+    phone = contact.get("phone")
+    phone_country = contact.get("phone_country")
+    if not isinstance(phone, str) or not isinstance(phone_country, str):
+        return {}, None
+    try:
+        country = normalize_country_code(phone_country)
+    except ValueError:
+        return {}, None
+    country_fields = [
+        field for field in fields if field.get("semantic_key") == "phone_country"
+    ]
+    if len(country_fields) != 1:
+        return {}, None
+    country_field = country_fields[0]
+    if (
+        country_field.get("control_type") != "select-one"
+        or country_field.get("disabled")
+        or country_field.get("readonly")
+        or country_field.get("nonblank")
+    ):
+        return {}, None
+    option, prefix = _phone_country_option(
+        phone=phone, country=country, field=country_field,
+    )
+    if option is None or prefix is None:
+        return {}, None
+    options = {str(country_field["field_id"]): option}
+    national_fields = [
+        field
+        for field in fields
+        if field.get("semantic_key") == "phone_national_number"
+    ]
+    if len(national_fields) != 1 or any(
+        field.get("disabled") or field.get("readonly") or field.get("nonblank")
+        for field in national_fields
+    ):
+        return {}, None
+    national = phone[len(prefix):]
+    if not national or not national.isdigit():
+        return options, None
+    return options, national
+
+
+def _eligibility_value(
+    facts: Mapping[str, Any],
+    *,
+    country: str,
+    key: str,
+) -> tuple[Any, str]:
+    eligibility = facts.get("eligibility")
+    if not isinstance(eligibility, Mapping):
+        return None, "country_eligibility_missing"
+    rows = eligibility.get("countries")
+    if not isinstance(rows, list):
+        # Legacy global declarations deliberately do not cross a country boundary.
+        return None, "country_eligibility_missing"
+    matches = [
+        row for row in rows
+        if isinstance(row, Mapping) and row.get("country") == country
+    ]
+    if len(matches) != 1:
+        return None, "country_eligibility_missing"
+    if key not in matches[0] or not isinstance(matches[0][key], bool):
+        return None, "country_eligibility_answer_missing"
+    return matches[0][key], "saved_country_eligibility_requires_review"
+
+
+def _eligibility_declaration_country(
+    label: str, declaration: str,
+) -> tuple[bool, str | None]:
+    if label in _GENERIC_ELIGIBILITY_LABELS[declaration]:
+        return True, None
+    for expression in _ELIGIBILITY_COUNTRY_PATTERNS[declaration]:
+        match = expression.fullmatch(label)
+        if match is None:
+            continue
+        code = _exact_country_code(match.group(1), allow_bare_alpha2=False)
+        return (True, code) if code is not None else (False, None)
+    return False, None
+
+
 def _exact_option(
     value: Any,
     field: Mapping[str, Any],
@@ -203,7 +424,10 @@ def validate_inventory(inventory: object) -> dict[str, Any]:
             if semantic.startswith("sensitive:"):
                 if semantic != "sensitive:" + normalize_field_text(label):
                     raise AutofillValidationError("Sensitive semantic key does not match its label")
-            elif not _SEMANTIC_RE.fullmatch(semantic):
+            elif not (
+                _SEMANTIC_RE.fullmatch(semantic)
+                or _SCOPED_ELIGIBILITY_SEMANTIC_RE.fullmatch(semantic)
+            ):
                 raise AutofillValidationError("Form semantic key is invalid")
         if classification not in _CLASSIFICATIONS or control not in _CONTROL_TYPES:
             raise AutofillValidationError("Form field policy is invalid")
@@ -292,6 +516,7 @@ def _fill_action(
     value: Any,
     answer_type: str | None,
     document: Mapping[str, Any] | None,
+    forced_option: tuple[str, str] | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     base = _base_action(field, classification)
     control = field["control_type"]
@@ -308,7 +533,14 @@ def _fill_action(
             "size": document["byte_size"],
         }, None
     if control in {"select-one", "select-multiple"}:
-        option = _exact_option(value, field, answer_type)
+        if forced_option is not None:
+            option = forced_option
+        elif field["semantic_key"] in {"country", "country_name"} and isinstance(value, str):
+            option = _exact_country_option(value, field)
+        elif field["semantic_key"] == "phone_country":
+            option = None
+        else:
+            option = _exact_option(value, field, answer_type)
         if option is None:
             return None, "saved_value_not_in_options"
         option_hash, option_display_label = option
@@ -336,6 +568,13 @@ def _fill_action(
         # Current inventory intentionally omits raw radio values and provides no
         # canonical option hash, so choosing one would be ambiguous.
         return None, "radio_option_unresolved"
+    if field["semantic_key"] == "phone_country":
+        return None, "phone_country_control_unsupported"
+    if field["semantic_key"] == "country_name" and isinstance(value, str):
+        try:
+            value = COUNTRY_NAMES[normalize_country_code(value)]
+        except (KeyError, ValueError):
+            return None, "saved_country_invalid"
     if isinstance(value, (str, int, float)) and not isinstance(value, bool):
         return {**base, "kind": "set_text", "value": str(value)}, None
     return None, "saved_value_type_mismatch"
@@ -348,9 +587,20 @@ def build_preview(
     inventory: object,
     source: str,
     source_scope: str,
+    application_country: str | None = None,
     selected_documents: Mapping[str, Mapping[str, Any] | None] | None = None,
 ) -> dict[str, Any]:
     validated = validate_inventory(inventory)
+    try:
+        normalized_application_country = (
+            normalize_country_code(application_country)
+            if application_country is not None else None
+        )
+    except ValueError:
+        normalized_application_country = None
+    phone_country_options, phone_national_number = _phone_split(
+        facts, validated["fields"]
+    )
     documents = dict(selected_documents or {})
     actions: list[dict[str, Any]] = []
     unresolved: list[dict[str, Any]] = []
@@ -365,6 +615,10 @@ def build_preview(
         document = None
 
         normalized_label = normalize_field_text(field["label"])
+        eligibility_semantic = (
+            _ELIGIBILITY_SEMANTIC_RE.fullmatch(semantic)
+            if isinstance(semantic, str) else None
+        )
         safety = classify_field_safety(field["label"])
         prohibited = safety == "prohibited"
         independently_sensitive = safety == "sensitive"
@@ -397,6 +651,42 @@ def build_preview(
                 classification = "review" if hint == "review" else "ready"
                 reason = "saved_document"
                 value = document.get("id")
+        elif eligibility_semantic is not None:
+            declaration, scoped_country = eligibility_semantic.groups()
+            declaration_valid, declared_country = _eligibility_declaration_country(
+                normalized_label, declaration,
+            )
+            if field["control_type"] not in {"select-one", "checkbox"}:
+                classification, reason = "missing", "eligibility_control_unsupported"
+            elif not declaration_valid:
+                classification, reason = (
+                    "missing", "eligibility_question_requires_country_scope",
+                )
+            elif normalized_application_country is None:
+                classification, reason = "missing", "application_country_required"
+            elif scoped_country is not None and scoped_country not in COUNTRY_NAMES:
+                classification, reason = "unsupported", "eligibility_country_invalid"
+            elif scoped_country is not None and scoped_country != declared_country:
+                classification, reason = "unsupported", "eligibility_country_semantic_mismatch"
+            elif scoped_country is not None and scoped_country != normalized_application_country:
+                classification, reason = "missing", "application_country_mismatch"
+            elif (
+                declared_country is not None
+                and declared_country != normalized_application_country
+            ):
+                classification, reason = "missing", "application_country_mismatch"
+            else:
+                key = (
+                    "work_authorized"
+                    if declaration == "work_authorization"
+                    else "sponsorship_required"
+                )
+                value, reason = _eligibility_value(
+                    facts, country=normalized_application_country, key=key,
+                )
+                classification = "review" if value is not None else "missing"
+        elif _ELIGIBILITY_QUESTION_RE.search(normalized_label):
+            classification, reason = "missing", "eligibility_question_requires_country_scope"
         elif isinstance(semantic, str) and semantic.startswith("screening:"):
             expected_semantic = "screening:" + hashlib.sha256(normalized_label.encode("utf-8")).hexdigest()
             if semantic != expected_semantic:
@@ -425,6 +715,12 @@ def build_preview(
             value = _path_value(facts, ("links", "portfolio"))
             classification = "missing" if not value else ("review" if field["nonblank"] else "ready")
             reason = "portfolio_url_missing" if not value else "saved_portfolio_url"
+        elif semantic == "phone_national_number":
+            if phone_national_number is None:
+                classification, reason = "missing", "phone_split_unresolved"
+            else:
+                classification, reason = "ready", "saved_phone_split"
+                value = phone_national_number
         elif isinstance(semantic, str) and semantic.startswith(("employment.", "education.")):
             value, dynamic_reason = _dynamic_value(facts, field)
             if value is None or value == "":
@@ -445,6 +741,7 @@ def build_preview(
             action, action_error = _fill_action(
                 field, classification=classification, value=value,
                 answer_type=answer_type, document=document,
+                forced_option=phone_country_options.get(str(field["field_id"])),
             )
             if action is None:
                 classification = "sensitive" if classification == "sensitive" else "missing"

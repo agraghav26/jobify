@@ -76,7 +76,7 @@ async def lifespan(app: FastAPI):
 _settings_at_import = get_settings()
 app = FastAPI(
     title="Jobify",
-    version="0.5.5",
+    version="0.5.6",
     lifespan=lifespan,
     docs_url="/docs" if _settings_at_import.dashboard_developer_docs_enabled else None,
     redoc_url="/redoc" if _settings_at_import.dashboard_developer_docs_enabled else None,

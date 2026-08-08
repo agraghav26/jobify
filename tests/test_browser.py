@@ -276,6 +276,26 @@ def test_application_profile_review_and_single_confirmation_are_csp_safe(page):
 
     page.goto(server["url"] + f"/jobs/{server['job_id']}")
     page.get_by_text("Profile revision 1 is ready").wait_for()
+    page.get_by_label("Application country").select_option("IN")
+    page.get_by_role("button", name="Save job-specific selection").click()
+    page.get_by_text("Job-specific selection saved.").wait_for()
+    conn = sqlite3.connect(server["db_path"])
+    assert conn.execute(
+        "SELECT application_country FROM job_application_selections WHERE job_id=?",
+        (server["job_id"],),
+    ).fetchone() == ("IN",)
+    conn.close()
+    page.get_by_label("Application country").select_option("US")
+    page.get_by_text(
+        "Selection changed — save to use these choices."
+    ).wait_for()
+    conn = sqlite3.connect(server["db_path"])
+    assert conn.execute(
+        "SELECT application_country FROM job_application_selections WHERE job_id=?",
+        (server["job_id"],),
+    ).fetchone() == ("IN",)
+    conn.close()
+    page.get_by_label("Application country").select_option("IN")
     confirm = page.get_by_label(
         "I personally submitted this employer form and want Jobify to mark this job applied."
     )
@@ -289,6 +309,216 @@ def test_application_profile_review_and_single_confirmation_are_csp_safe(page):
     ).fetchone()[0] == 1
     conn.close()
     assert console_errors == []
+
+
+def test_country_aware_profile_preserves_legacy_answers_until_explicit_removal(page):
+    page, server = page
+    from autofill.profile import create_profile_revision
+
+    conn = get_connection(server["db_path"])
+    create_profile_revision(
+        conn,
+        expected_state_revision=0,
+        facts={
+            "contact": {
+                "phone": "+919876543210",
+                "phone_country": "IN",
+                "country": "IN",
+            },
+            "eligibility": {
+                "countries": [{
+                    "country": "IN",
+                    "work_authorized": True,
+                    "sponsorship_required": False,
+                }],
+                "work_authorized": False,
+                "sponsorship_required": True,
+                "relocation": True,
+            },
+        },
+    )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    assert page.get_by_label("Phone number (international format)").input_value() == (
+        "+919876543210"
+    )
+    assert page.get_by_label("Phone country/region").input_value() == "IN"
+    assert page.get_by_label("Country/region of residence").input_value() == "IN"
+    warning = page.locator("#legacy-eligibility-warning")
+    assert warning.is_visible()
+    assert "unsafe for autofill" in warning.inner_text()
+    assert "country unknown" in warning.inner_text()
+
+    rows = page.locator(
+        '[data-repeat-list="eligibility_countries"] > [data-repeat-item]'
+    )
+    assert rows.count() == 1
+    assert rows.first.locator('[data-field="country"]').input_value() == "IN"
+    assert rows.first.locator('[data-field="work_authorized"]').input_value() == "true"
+    assert rows.first.locator('[data-field="sponsorship_required"]').input_value() == "false"
+
+    page.get_by_role("button", name="Add country eligibility").click()
+    assert rows.count() == 2
+    assert page.evaluate("document.activeElement.dataset.field") == "country"
+    rows.last.locator('[data-field="country"]').select_option("GB")
+    rows.last.locator('[data-field="work_authorized"]').select_option("false")
+    rows.last.locator('[data-field="sponsorship_required"]').select_option("true")
+    assert rows.last.locator('[data-field="country"]').get_attribute(
+        "aria-label"
+    ) == "Application country or region for eligibility row 2"
+    page.get_by_role("button", name="Add country eligibility").click()
+    assert rows.count() == 3
+    assert rows.last.locator('[data-field="country"]').get_attribute(
+        "aria-label"
+    ) == "Application country or region for eligibility row 3"
+    rows.last.get_by_role("button", name="Remove country eligibility").click()
+    assert rows.count() == 2
+    assert page.evaluate("document.activeElement.dataset.field") == "country"
+    assert page.evaluate("document.activeElement.getAttribute('aria-label')") == (
+        "Application country or region for eligibility row 2"
+    )
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_role("heading", name="Save these profile changes?").wait_for()
+    preview = json.loads(page.locator("#profile-review-json").text_content())
+    eligibility = preview["facts"]["eligibility"]
+    assert eligibility["work_authorized"] is False
+    assert eligibility["sponsorship_required"] is True
+    assert sorted(eligibility["countries"], key=lambda item: item["country"]) == [
+        {
+            "country": "GB",
+            "sponsorship_required": True,
+            "work_authorized": False,
+        },
+        {
+            "country": "IN",
+            "sponsorship_required": False,
+            "work_authorized": True,
+        },
+    ]
+
+    page.get_by_role("button", name="Back to editing").click()
+    page.get_by_label(
+        "Remove the older country-less work-authorization answer from the next saved revision"
+    ).check()
+    page.get_by_label(
+        "Remove the older country-less sponsorship answer from the next saved revision"
+    ).check()
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_role("heading", name="Save these profile changes?").wait_for()
+    preview = json.loads(page.locator("#profile-review-json").text_content())
+    eligibility = preview["facts"]["eligibility"]
+    assert "work_authorized" not in eligibility
+    assert "sponsorship_required" not in eligibility
+    assert len(eligibility["countries"]) == 2
+
+
+def test_resume_fill_only_adds_empty_phone_not_country_or_eligibility(page):
+    page, server = page
+    conn = get_connection(server["db_path"])
+    document = create_document(conn, kind="resume", label="Country-safe résumé")
+    import_document_version(
+        conn,
+        storage_dir=server["documents_dir"],
+        document_id=document["id"],
+        filename="resume.docx",
+        content=_resume_docx_bytes(["Phone: +919876543210"]),
+    )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    page.evaluate("""() => {
+        const originalFetch = window.JobifyDashboard.fetch;
+        window.JobifyDashboard.fetch = async (url, options) => {
+            if (!url.endsWith("/profile-suggestions")) {
+                return originalFetch(url, options);
+            }
+            return new Response(JSON.stringify({
+                status: "ready",
+                reason_code: null,
+                suggestions: [
+                    {suggestion_id: "1".repeat(64), field_path: "contact.phone", value: "+919876543210"},
+                    {suggestion_id: "2".repeat(64), field_path: "contact.phone_country", value: "IN"},
+                    {suggestion_id: "3".repeat(64), field_path: "contact.country", value: "IN"},
+                    {suggestion_id: "4".repeat(64), field_path: "eligibility.countries", value: [{
+                        country: "IN", work_authorized: true, sponsorship_required: false
+                    }]}
+                ],
+                warnings: []
+            }), {status: 200, headers: {"Content-Type": "application/json"}});
+        };
+    }""")
+
+    page.get_by_role(
+        "button", name="Fill empty profile fields from Country-safe résumé version 1"
+    ).click()
+    page.locator("#profile-feedback").get_by_text(
+        "1 profile area was filled", exact=False
+    ).wait_for()
+    assert page.get_by_label("Phone number (international format)").input_value() == (
+        "+919876543210"
+    )
+    assert page.get_by_label("Phone country/region").input_value() == ""
+    assert page.get_by_label("Country/region of residence").input_value() == ""
+    assert page.locator(
+        '[data-repeat-list="eligibility_countries"] > [data-repeat-item]'
+    ).count() == 0
+    assert page.locator("#legacy-eligibility-warning").count() == 0
+    assert page.locator(".resume-source-badge").count() == 1
+
+    page.get_by_role("button", name="Undo this résumé fill").click()
+    assert page.get_by_label("Phone number (international format)").input_value() == ""
+    assert page.get_by_label("Phone country/region").input_value() == ""
+    assert page.get_by_label("Country/region of residence").input_value() == ""
+
+
+def test_null_legacy_eligibility_never_becomes_false_during_an_unrelated_edit(page):
+    page, server = page
+    from autofill.profile import create_profile_revision
+
+    conn = get_connection(server["db_path"])
+    create_profile_revision(
+        conn,
+        expected_state_revision=0,
+        facts={
+            "eligibility": {
+                "work_authorized": None,
+                "sponsorship_required": None,
+            },
+        },
+    )
+    conn.close()
+
+    page.goto(server["url"] + "/application-profile")
+    assert page.locator("#legacy-eligibility-warning").count() == 0
+    page.get_by_label("First name").fill("Ada")
+    page.get_by_role("button", name="Review changes").first.click()
+    page.get_by_role("heading", name="Save these profile changes?").wait_for()
+    preview = json.loads(page.locator("#profile-review-json").text_content())
+    eligibility = preview["facts"].get("eligibility", {})
+    assert eligibility.get("work_authorized") is not False
+    assert eligibility.get("sponsorship_required") is not False
+
+
+def test_country_eligibility_validation_error_is_visible_and_focused(page):
+    page, server = page
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(server["url"] + "/application-profile")
+    page.get_by_role("button", name="Add country eligibility").click()
+    row = page.locator(
+        '[data-repeat-list="eligibility_countries"] > [data-repeat-item]'
+    ).last
+    row.locator('[data-field="country"]').select_option("IN")
+    page.get_by_role("button", name="Review changes").last.click()
+    feedback = page.locator("#profile-feedback")
+    feedback.get_by_text(
+        "must include work_authorized or sponsorship_required", exact=False
+    ).wait_for()
+    assert page.evaluate("document.activeElement.id") == "profile-feedback"
+    assert feedback.evaluate(
+        "element => element.getBoundingClientRect().top >= 0 && "
+        "element.getBoundingClientRect().bottom <= window.innerHeight"
+    )
 
 
 def test_profile_resume_import_autofills_unsaved_draft_and_supports_targeted_undo(page):
@@ -736,21 +966,23 @@ def test_profile_review_uses_friendly_update_and_removal_labels_and_back_preserv
     conn.close()
 
     page.goto(server["url"] + "/application-profile")
-    page.get_by_label("Phone").fill("+919999999999")
+    page.get_by_label("Phone number (international format)").fill("+919999999999")
     page.get_by_label("Skills (one per line)").fill("")
     page.get_by_role("button", name="Remove sensitive declaration").click()
     page.get_by_role("button", name="Review changes").first.click()
     page.get_by_text("Save these profile changes?").wait_for()
 
     summary = page.locator("#profile-review-summary").inner_text()
-    assert "Phone will be updated." in summary
+    assert "Phone number will be updated." in summary
     assert "Skills will be removed." in summary
     assert "Sensitive declarations will be removed." in summary
     assert "facts." not in summary
     assert page.evaluate("document.activeElement.id") == "profile-review"
 
     page.get_by_role("button", name="Back to editing").click()
-    assert page.get_by_label("Phone").input_value() == "+919999999999"
+    assert page.get_by_label(
+        "Phone number (international format)"
+    ).input_value() == "+919999999999"
     assert page.get_by_label("Skills (one per line)").input_value() == ""
     assert page.locator("#profile-confirm-save").is_disabled()
     assert page.locator("#profile-review").evaluate(

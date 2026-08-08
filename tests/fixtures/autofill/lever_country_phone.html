@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Synthetic sanitized fixture for split-phone and country-scoped declaration policy. -->
+<html lang="en"><body>
+  <form id="application-form" class="application-form">
+    <label for="calling-code">Phone country code</label>
+    <input id="calling-code" name="phone_country_code" inputmode="tel">
+    <label for="national-number">National phone number</label>
+    <input id="national-number" name="phone_national_number" type="tel">
+    <label for="us-authorization">Are you legally authorized to work in the United States?</label>
+    <select id="us-authorization" name="us_authorization">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <label for="uk-sponsorship">Will you require visa sponsorship to work in the United Kingdom?</label>
+    <select id="uk-sponsorship" name="uk_sponsorship">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <label for="generic-authorization">Work authorization</label>
+    <select id="generic-authorization" name="work_authorization">
+      <option value="">Select</option><option value="yes">Yes</option><option value="no">No</option>
+    </select>
+    <button id="btn-submit" data-qa="btn-submit" type="button">Submit application</button>
+  </form>
+</body></html>

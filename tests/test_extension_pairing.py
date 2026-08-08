@@ -35,7 +35,7 @@ def test_pairing_is_single_use_hash_only_persistent_and_revocable(tmp_path):
     attempt = create_pairing_attempt(conn, now=NOW)
     exchange = exchange_pairing_code(
         conn, code=attempt["pairing_code"], installation_id=INSTALLATION,
-        extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+        extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
     )
     token = exchange["token"]
     database_text = " ".join(
@@ -48,7 +48,7 @@ def test_pairing_is_single_use_hash_only_persistent_and_revocable(tmp_path):
     with pytest.raises(AutofillAuthenticationError):
         exchange_pairing_code(
             conn, code=attempt["pairing_code"], installation_id=INSTALLATION,
-            extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+            extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
         )
     revoke_pairing(conn, authenticated["id"], now="2026-08-06T10:01:00+00:00")
     with pytest.raises(AutofillAuthenticationError):
@@ -61,13 +61,13 @@ def test_pairing_is_bound_to_exact_extension_origin_and_expires(tmp_path):
     with pytest.raises(AutofillAuthenticationError, match="expired"):
         exchange_pairing_code(
             conn, code=attempt["pairing_code"], installation_id=INSTALLATION,
-            extension_origin=ORIGIN, extension_version="0.5.5",
+            extension_origin=ORIGIN, extension_version="0.5.6",
             now="2026-08-06T10:02:00+00:00",
         )
     valid = create_pairing_attempt(conn, now=NOW)
     exchange = exchange_pairing_code(
         conn, code=valid["pairing_code"], installation_id=INSTALLATION,
-        extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+        extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
     )
     with pytest.raises(AutofillAuthenticationError):
         authenticate_pairing(
@@ -85,7 +85,7 @@ def test_wrong_pairing_codes_consume_the_bounded_attempt_budget(tmp_path):
             exchange_pairing_code(
                 conn, code=f"{attempt['id']}.wrong-secret-{index}",
                 installation_id=INSTALLATION, extension_origin=ORIGIN,
-                extension_version="0.5.5", now=NOW,
+                extension_version="0.5.6", now=NOW,
             )
     assert conn.execute(
         "SELECT failed_attempts FROM extension_pairing_attempts WHERE id=?", (attempt["id"],)
@@ -93,5 +93,5 @@ def test_wrong_pairing_codes_consume_the_bounded_attempt_budget(tmp_path):
     with pytest.raises(AutofillAuthenticationError):
         exchange_pairing_code(
             conn, code=attempt["pairing_code"], installation_id=INSTALLATION,
-            extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+            extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
         )

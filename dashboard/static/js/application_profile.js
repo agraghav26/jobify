@@ -24,7 +24,7 @@
     "identity.first_name", "identity.middle_name", "identity.last_name",
     "identity.preferred_name", "contact.email", "contact.phone",
     "contact.address_line1", "contact.address_line2", "contact.city",
-    "contact.region", "contact.postal_code", "contact.country",
+    "contact.region", "contact.postal_code",
     "links.linkedin", "links.github", "links.portfolio"
   ]);
   var repeatSuggestionFields = {
@@ -45,6 +45,11 @@
   function text(form, name) {
     var field = form.elements.namedItem(name);
     return field ? field.value.trim() : "";
+  }
+
+  function checked(form, name) {
+    var field = form.elements.namedItem(name);
+    return Boolean(field && field.checked);
   }
 
   function compact(value) {
@@ -152,12 +157,39 @@
           }).filter(Boolean);
         }
       }
+      if (name === "eligibility_countries") {
+        if (result.country) { result.country = result.country.toUpperCase(); }
+        ["work_authorized", "sponsorship_required"].forEach(function (key) {
+          if (Object.prototype.hasOwnProperty.call(result, key)) {
+            result[key] = optionalBoolean(result[key]);
+          }
+        });
+      }
       return compact(result);
     });
   }
 
   function payloadFrom(form) {
     var sensitiveAnswers = repeatEntries("sensitive_answers");
+    var eligibilityFacts = {
+      countries: repeatEntries("eligibility_countries"),
+      relocation: optionalBoolean(text(form, "eligibility.relocation")),
+      travel: optionalBoolean(text(form, "eligibility.travel"))
+    };
+    var legacyWorkAuthorized = text(form, "eligibility.legacy_work_authorized");
+    if (legacyWorkAuthorized &&
+        !checked(form, "eligibility.remove_legacy_work_authorized")) {
+      eligibilityFacts.work_authorized = optionalBoolean(legacyWorkAuthorized);
+    }
+    var legacySponsorshipRequired = text(
+      form, "eligibility.legacy_sponsorship_required"
+    );
+    if (legacySponsorshipRequired &&
+        !checked(form, "eligibility.remove_legacy_sponsorship_required")) {
+      eligibilityFacts.sponsorship_required = optionalBoolean(
+        legacySponsorshipRequired
+      );
+    }
     return {
       facts: compact({
         identity: {
@@ -169,6 +201,7 @@
         contact: {
           email: text(form, "contact.email"),
           phone: text(form, "contact.phone"),
+          phone_country: text(form, "contact.phone_country").toUpperCase(),
           address_line1: text(form, "contact.address_line1"),
           address_line2: text(form, "contact.address_line2"),
           city: text(form, "contact.city"),
@@ -182,12 +215,7 @@
           portfolio: text(form, "links.portfolio"),
           other: namedLinks(text(form, "links.other"))
         },
-        eligibility: {
-          work_authorized: optionalBoolean(text(form, "eligibility.work_authorized")),
-          sponsorship_required: optionalBoolean(text(form, "eligibility.sponsorship_required")),
-          relocation: optionalBoolean(text(form, "eligibility.relocation")),
-          travel: optionalBoolean(text(form, "eligibility.travel"))
-        },
+        eligibility: eligibilityFacts,
         availability: {
           available_from: text(form, "availability.available_from"),
           notice_period: text(form, "availability.notice_period")
@@ -253,19 +281,21 @@
       "facts.identity.last_name": "Last name",
       "facts.identity.preferred_name": "Preferred name",
       "facts.contact.email": "Email",
-      "facts.contact.phone": "Phone",
+      "facts.contact.phone": "Phone number",
+      "facts.contact.phone_country": "Phone country/region",
       "facts.contact.address_line1": "Address line 1",
       "facts.contact.address_line2": "Address line 2",
       "facts.contact.city": "City",
       "facts.contact.region": "State or region",
       "facts.contact.postal_code": "Postal code",
-      "facts.contact.country": "Country",
+      "facts.contact.country": "Country/region of residence",
       "facts.links.linkedin": "LinkedIn",
       "facts.links.github": "GitHub",
       "facts.links.portfolio": "Portfolio",
       "facts.links.other": "Other public links",
-      "facts.eligibility.work_authorized": "Work authorization",
-      "facts.eligibility.sponsorship_required": "Sponsorship requirement",
+      "facts.eligibility.countries": "Country-specific work eligibility",
+      "facts.eligibility.work_authorized": "Older unscoped work authorization",
+      "facts.eligibility.sponsorship_required": "Older unscoped sponsorship requirement",
       "facts.eligibility.relocation": "Relocation preference",
       "facts.eligibility.travel": "Travel preference",
       "facts.availability.available_from": "Available-from date",
@@ -389,6 +419,34 @@
   function syncAllEmploymentCurrent(form) {
     form.querySelectorAll('[data-repeat-list="employment"] > [data-repeat-item]').forEach(
       syncEmploymentCurrent
+    );
+  }
+
+  function syncEligibilityRowLabels(form) {
+    var list = form.querySelector('[data-repeat-list="eligibility_countries"]');
+    if (!list) { return; }
+    Array.from(list.querySelectorAll(":scope > [data-repeat-item]")).forEach(
+      function (item, index) {
+        var number = index + 1;
+        var country = item.querySelector('[data-field="country"]');
+        var authorization = item.querySelector('[data-field="work_authorized"]');
+        var sponsorship = item.querySelector('[data-field="sponsorship_required"]');
+        if (country) {
+          country.setAttribute(
+            "aria-label", "Application country or region for eligibility row " + number
+          );
+        }
+        if (authorization) {
+          authorization.setAttribute(
+            "aria-label", "Work authorization for eligibility row " + number
+          );
+        }
+        if (sponsorship) {
+          sponsorship.setAttribute(
+            "aria-label", "Sponsorship requirement for eligibility row " + number
+          );
+        }
+      }
     );
   }
 
@@ -1151,6 +1209,7 @@
     var form = document.getElementById("application-profile-form");
     if (form) {
       syncAllEmploymentCurrent(form);
+      syncEligibilityRowLabels(form);
       captureInitialRepeatSections(form);
       try { initialRevision = payloadFrom(form); } catch (_error) { initialRevision = null; }
       renderEditorState();
@@ -1164,6 +1223,9 @@
           var clone = template.content.cloneNode(true);
           list.appendChild(clone);
           if (name === "employment") { syncEmploymentCurrent(list.lastElementChild); }
+          if (name === "eligibility_countries") {
+            syncEligibilityRowLabels(form);
+          }
           hidePendingReview("The form changed after review. Review the updated values again before saving.");
           refreshDirtyState(form);
           var first = list.lastElementChild.querySelector("input, select, textarea");
@@ -1176,9 +1238,25 @@
         if (!remove) { return; }
         var item = remove.closest("[data-repeat-item]");
         if (item) {
+          var list = item.parentElement;
+          var nextItem = item.nextElementSibling;
+          var previousItem = item.previousElementSibling;
+          var repeatName = list ? list.dataset.repeatList : "";
           item.remove();
+          if (repeatName === "eligibility_countries") {
+            syncEligibilityRowLabels(form);
+          }
           hidePendingReview("The form changed after review. Review the updated values again before saving.");
           refreshDirtyState(form);
+          var focusItem = nextItem || previousItem;
+          var focusTarget = focusItem ?
+            focusItem.querySelector("input, select, textarea, button") : null;
+          if (!focusTarget && repeatName) {
+            focusTarget = document.querySelector(
+              '[data-add-repeat="' + repeatName + '"]'
+            );
+          }
+          if (focusTarget) { focusTarget.focus(); }
         }
       });
       var onFormChange = function (event) {
@@ -1205,6 +1283,7 @@
         window.setTimeout(function () {
           restoreInitialRepeatSections(form);
           syncAllEmploymentCurrent(form);
+          syncEligibilityRowLabels(form);
           refreshDirtyState(form);
           feedback("Unsaved profile changes were reset to the loaded revision.", "info");
         }, 0);
@@ -1254,7 +1333,7 @@
           feedback("Your profile changes are ready to review.", "info");
         } catch (error) {
           if (validationGeneration !== profileReviewGeneration) { return; }
-          feedback(error.message, "error");
+          feedback(error.message, "error", true);
         } finally {
           finishReviewValidation(form, validationGeneration);
         }

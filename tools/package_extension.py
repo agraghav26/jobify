@@ -26,8 +26,8 @@ def build_archive(source: Path, output: Path) -> Path:
     manifest_path = source / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     version = manifest.get("version")
-    if version != "0.5.5":
-        raise ValueError("Expected reviewed extension version 0.5.5")
+    if version != "0.5.6":
+        raise ValueError("Expected reviewed extension version 0.5.6")
 
     paths = sorted(path for path in source.rglob("*") if path.is_file())
     relative = {path.relative_to(source).as_posix() for path in paths}
@@ -70,7 +70,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("extension/artifacts/jobify-reviewed-autofill-0.5.5.zip"),
+        default=Path("extension/artifacts/jobify-reviewed-autofill-0.5.6.zip"),
     )
     return parser.parse_args()
 

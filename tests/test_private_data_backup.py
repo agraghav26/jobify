@@ -60,7 +60,7 @@ def test_private_backup_copies_and_verifies_available_documents(tmp_path):
     assert (report.path / "jobify.db").is_file()
     assert (report.path / "documents" / storage_key).read_bytes() == payload
     manifest = json.loads((report.path / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 5
+    assert manifest["schema_version"] == 6
     assert manifest["documents"][0]["storage_key"] == storage_key
     assert hashlib.sha256((report.path / "manifest.json").read_bytes()).hexdigest() == (
         report.manifest_sha256

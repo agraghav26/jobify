@@ -23,10 +23,18 @@
     }
 
     document.querySelectorAll("[data-job-selection-form]").forEach(function (form) {
+      var selectionStatus = form.querySelector("[data-selection-feedback]");
+      var markSelectionChanged = function () {
+        if (selectionStatus) {
+          selectionStatus.textContent = "Selection changed — save to use these choices.";
+        }
+      };
+      form.addEventListener("input", markSelectionChanged);
+      form.addEventListener("change", markSelectionChanged);
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
         var submit = form.querySelector("button[type=submit]");
-        var status = form.querySelector("[data-selection-feedback]");
+        var status = selectionStatus;
         var value = function (name) {
           var field = form.elements.namedItem(name);
           return field && field.value ? field.value : null;
@@ -40,6 +48,7 @@
               headers: {"Content-Type": "application/json"},
               body: JSON.stringify({
                 profile_revision_id: value("profile_revision_id"),
+                application_country: value("application_country"),
                 resume_document_version_id: value("resume_document_version_id"),
                 cover_letter_document_version_id: value("cover_letter_document_version_id"),
                 expected_revision: Number(form.dataset.selectionRevision || "0")
@@ -49,9 +58,9 @@
           var data = await response.json();
           if (!response.ok) { throw new Error(data.detail || "Selection could not be saved."); }
           form.dataset.selectionRevision = String(data.revision);
-          status.textContent = "Job-specific selection saved.";
+          if (status) { status.textContent = "Job-specific selection saved."; }
         } catch (error) {
-          status.textContent = error.message;
+          if (status) { status.textContent = error.message; }
         } finally {
           submit.disabled = false;
         }

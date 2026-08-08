@@ -12,11 +12,12 @@ import pytest
 from autofill.contracts import (
     AutofillAuthenticationError,
     AutofillStaleError,
+    canonical_hash,
 )
 from autofill.documents import create_document, import_document_version
-from autofill.mapping import normalize_field_text
+from autofill.mapping import build_preview, normalize_field_text
 from autofill.pairing import create_pairing_attempt, exchange_pairing_code
-from autofill.profile import create_profile_revision
+from autofill.profile import create_profile_revision, set_job_application_selection
 from autofill.service import (
     approve_autofill_preview,
     compute_form_fingerprint,
@@ -37,6 +38,20 @@ TARGET = {
     "canonical_url": "https://boards.greenhouse.io/acme/jobs/123",
 }
 PDF = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n"
+
+
+def test_cross_language_plan_fingerprint_contract_includes_country_and_mapping_version():
+    payload = {
+        "formFingerprint": "a" * 64,
+        "profileRevisionId": "revision-1",
+        "applicationCountry": "IN",
+        "mappingContractVersion": 2,
+        "documentHashes": ["b" * 64, "c" * 64],
+        "actionIds": ["first", "second"],
+    }
+    assert canonical_hash(payload) == (
+        "d59cd727e1da8ec1ac3ad20aa7f679bff69f6c93ead6d0386ec827bc87639851"
+    )
 
 
 def _field(
@@ -120,7 +135,7 @@ def _setup(tmp_path, *, defaults=None):
     exchange = exchange_pairing_code(
         conn, code=attempt["pairing_code"],
         installation_id="11111111-1111-4111-8111-111111111111",
-        extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+        extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
     )
     return conn, int(job_id), profile, exchange["token"]
 
@@ -476,7 +491,7 @@ def test_document_capability_serves_only_an_approved_upload_action(tmp_path):
     token = exchange_pairing_code(
         conn, code=attempt["pairing_code"],
         installation_id="11111111-1111-4111-8111-111111111111",
-        extension_origin=ORIGIN, extension_version="0.5.5", now=NOW,
+        extension_origin=ORIGIN, extension_version="0.5.6", now=NOW,
     )["token"]
     inventory = {"fields": [
         _field(1, "resume", "Resume", control="file"),
@@ -505,3 +520,514 @@ def test_document_capability_serves_only_an_approved_upload_action(tmp_path):
             bearer_token=token, extension_origin=ORIGIN,
             now=NOW,
         )
+
+
+def test_country_scoped_eligibility_requires_exact_job_country_and_stales_on_change(
+    tmp_path,
+):
+    conn, job_id, _profile, token = _setup(tmp_path)
+    profile = create_profile_revision(
+        conn,
+        expected_state_revision=1,
+        facts={
+            "identity": {"first_name": "Asha", "last_name": "Rao"},
+            "eligibility": {
+                "countries": [{
+                    "country": "IN",
+                    "work_authorized": True,
+                    "sponsorship_required": False,
+                }],
+                # Retained legacy values are deliberately the opposite. They
+                # must never cross the explicit application-country fence.
+                "work_authorized": False,
+                "sponsorship_required": True,
+            },
+        },
+        now=NOW,
+    )
+    yes_no = [_option("yes", "Yes"), _option("no", "No")]
+    protected_label = "Please describe your authorization to work in France"
+    inventory = {
+        "fields": [
+            _field(
+                50, "work_authorization",
+                "Are you legally authorized to work in this country?",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                51, "sponsorship:IN",
+                "Will you require visa sponsorship to work in India?",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                52, "work_authorization:US",
+                "Are you authorized to work in the United States?",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                53,
+                "screening:" + hashlib.sha256(
+                    normalize_field_text(protected_label).encode()
+                ).hexdigest(),
+                protected_label,
+                hint="review",
+            ),
+            _field(
+                54,
+                "work_authorization",
+                "Are you authorized to work in the U.S.?",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                55,
+                "work_authorization",
+                "Are you authorized to work in the US?",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                56,
+                "work_authorization",
+                "Explain your authorization to work in France",
+                hint="review",
+            ),
+            _field(
+                57,
+                "work_authorization",
+                "Please specify your India work authorization",
+                control="select-one", hint="review", options=yes_no,
+            ),
+            _field(
+                58,
+                "sponsorship",
+                "Please describe your India visa sponsorship",
+                control="select-one", hint="review", options=yes_no,
+            ),
+        ],
+        "structural_controls": [],
+    }
+
+    missing_country = _preview(
+        conn, token, inventory, key="country-required-preview"
+    )
+    assert missing_country["actions"] == []
+    assert {
+        item["reason_code"] for item in missing_country["unresolved"]
+    } >= {
+        "application_country_required",
+        "eligibility_question_requires_country_scope",
+    }
+
+    selection = set_job_application_selection(
+        conn,
+        job_id,
+        profile_revision_id=profile["id"],
+        application_country="in",
+        expected_revision=0,
+        now=NOW,
+    )
+    assert selection["application_country"] == "IN"
+
+    preview = _preview(conn, token, inventory, key="country-preview")
+
+    actions = {action["semantic_key"]: action for action in preview["actions"]}
+    assert actions["work_authorization"]["option_display_label"] == "yes"
+    assert actions["sponsorship:IN"]["option_display_label"] == "no"
+    assert all(action["classification"] == "review" for action in actions.values())
+    unresolved = {item["label"]: item for item in preview["unresolved"]}
+    assert unresolved["Are you authorized to work in the United States?"][
+        "reason_code"
+    ] == "application_country_mismatch"
+    assert unresolved["Are you authorized to work in the U.S.?"][
+        "reason_code"
+    ] == "application_country_mismatch"
+    assert unresolved["Are you authorized to work in the US?"][
+        "reason_code"
+    ] == "eligibility_question_requires_country_scope"
+    assert unresolved["Explain your authorization to work in France"][
+        "reason_code"
+    ] == "eligibility_control_unsupported"
+    assert unresolved["Please specify your India work authorization"][
+        "reason_code"
+    ] == "eligibility_question_requires_country_scope"
+    assert unresolved["Please describe your India visa sponsorship"][
+        "reason_code"
+    ] == "eligibility_question_requires_country_scope"
+    assert unresolved[protected_label]["reason_code"] == (
+        "eligibility_question_requires_country_scope"
+    )
+    session = conn.execute(
+        """SELECT application_country, default_action_ids_json
+           FROM autofill_sessions WHERE id=?""",
+        (preview["preview_id"],),
+    ).fetchone()
+    assert session[0] == "IN"
+    assert session[1] == "[]"
+
+    changed = set_job_application_selection(
+        conn,
+        job_id,
+        profile_revision_id=profile["id"],
+        application_country="US",
+        expected_revision=selection["revision"],
+        now=NOW,
+    )
+    assert changed["application_country"] == "US"
+    with pytest.raises(AutofillStaleError):
+        approve_autofill_preview(
+            conn,
+            bearer_token=token,
+            extension_origin=ORIGIN,
+            session_id=preview["preview_id"],
+            form_fingerprint=preview["form_fingerprint"],
+            plan_fingerprint=preview["plan_fingerprint"],
+            approved_action_ids=[],
+            sensitive_action_ids=[],
+            idempotency_key="stale-country-approval",
+            now=NOW,
+        )
+
+
+def test_mapping_contract_fences_pre_v6_preview_and_capability(tmp_path):
+    conn, _job_id, _profile, token = _setup(tmp_path)
+    inventory = {
+        "fields": [_field(49, "email", "Email", control="email")],
+        "structural_controls": [],
+    }
+    preview = _preview(conn, token, inventory, key="mapping-preview")
+    action = preview["actions"][0]
+    conn.execute(
+        "UPDATE autofill_sessions SET mapping_contract_version=NULL WHERE id=?",
+        (preview["preview_id"],),
+    )
+    with pytest.raises(AutofillStaleError, match="mapping contract changed"):
+        approve_autofill_preview(
+            conn,
+            bearer_token=token,
+            extension_origin=ORIGIN,
+            session_id=preview["preview_id"],
+            form_fingerprint=preview["form_fingerprint"],
+            plan_fingerprint=preview["plan_fingerprint"],
+            approved_action_ids=[action["action_id"]],
+            sensitive_action_ids=[],
+            idempotency_key="mapping-approval",
+            now=NOW,
+        )
+
+    current = _preview(conn, token, inventory, key="mapping-capability")
+    current_action = current["actions"][0]
+    approval = approve_autofill_preview(
+        conn,
+        bearer_token=token,
+        extension_origin=ORIGIN,
+        session_id=current["preview_id"],
+        form_fingerprint=current["form_fingerprint"],
+        plan_fingerprint=current["plan_fingerprint"],
+        approved_action_ids=[current_action["action_id"]],
+        sensitive_action_ids=[],
+        idempotency_key="mapping-current-approval",
+        now=NOW,
+    )
+    conn.execute(
+        "UPDATE autofill_sessions SET mapping_contract_version=NULL WHERE id=?",
+        (current["preview_id"],),
+    )
+    with pytest.raises(AutofillStaleError, match="capability is invalid"):
+        record_autofill_result(
+            conn,
+            bearer_token=token,
+            extension_origin=ORIGIN,
+            session_id=current["preview_id"],
+            approval_id=approval["approval_id"],
+            capability=approval["capability"],
+            plan_fingerprint=current["plan_fingerprint"],
+            status="filled",
+            applied_action_ids=[current_action["action_id"]],
+            idempotency_key="mapping-current-result",
+            now=NOW,
+        )
+
+
+def test_phone_split_uses_saved_region_and_exact_form_calling_code_options(tmp_path):
+    conn, _job_id, _profile, token = _setup(tmp_path)
+    create_profile_revision(
+        conn,
+        expected_state_revision=1,
+        facts={
+            "identity": {"first_name": "Asha", "last_name": "Rao"},
+            "contact": {
+                "phone": "+919876543210",
+                "phone_country": "IN",
+                "country": "IN",
+            },
+        },
+        now=NOW,
+    )
+    inventory = {
+        "fields": [
+            _field(60, "phone", "Phone", control="tel"),
+            _field(
+                61, "phone_country", "Phone country code",
+                control="select-one",
+                options=[
+                    _option("us-code", "United States (+1)"),
+                    _option("in-code", "India (+91)"),
+                ],
+            ),
+            _field(62, "phone_national_number", "National phone number", control="tel"),
+            _field(
+                63, "country", "Country of residence", control="select-one",
+                options=[_option("us-country", "United States"), _option("in-country", "India")],
+            ),
+        ],
+        "structural_controls": [],
+    }
+
+    preview = _preview(conn, token, inventory, key="phone-split-preview")
+
+    actions = {action["semantic_key"]: action for action in preview["actions"]}
+    assert actions["phone"]["value"] == "+919876543210"
+    assert actions["phone_country"]["option_display_label"] == "india +91"
+    assert actions["phone_national_number"]["value"] == "9876543210"
+    assert actions["country"]["option_display_label"] == "india"
+
+
+def test_phone_split_rejects_a_differently_named_country_with_shared_prefix(tmp_path):
+    conn, _job_id, _profile, token = _setup(tmp_path)
+    create_profile_revision(
+        conn,
+        expected_state_revision=1,
+        facts={
+            "contact": {
+                "phone": "+14165551234",
+                "phone_country": "CA",
+            },
+        },
+        now=NOW,
+    )
+    inventory = {
+        "fields": [
+            _field(
+                70,
+                "phone_country",
+                "Phone country code",
+                control="select-one",
+                options=[_option("us-code", "United States (+1)")],
+            ),
+            _field(
+                71,
+                "phone_national_number",
+                "National phone number",
+                control="tel",
+            ),
+        ],
+        "structural_controls": [],
+    }
+
+    preview = _preview(conn, token, inventory, key="shared-prefix-preview")
+
+    assert preview["actions"] == []
+    unresolved = {item["label"]: item for item in preview["unresolved"]}
+    assert unresolved["Phone country code"]["reason_code"] == (
+        "saved_value_not_in_options"
+    )
+    assert unresolved["National phone number"]["reason_code"] == (
+        "phone_split_unresolved"
+    )
+
+
+@pytest.mark.parametrize(
+    ("country_field_changes", "national_field_changes", "extra_country", "option_label"),
+    [
+        ({}, {}, False, "+91"),
+        ({"nonblank": True}, {}, False, "India (+91)"),
+        ({"disabled": True}, {}, False, "India (+91)"),
+        ({"readonly": True}, {}, False, "India (+91)"),
+        ({}, {"nonblank": True}, False, "India (+91)"),
+        ({}, {"disabled": True}, False, "India (+91)"),
+        ({}, {}, True, "India (+91)"),
+        ({}, {}, False, "India (+9198)"),
+    ],
+)
+def test_phone_split_requires_one_blank_editable_named_pair(
+    country_field_changes, national_field_changes, extra_country, option_label,
+):
+    country_field = _field(
+        80,
+        "phone_country",
+        "Phone country code",
+        control="select-one",
+        options=[_option("country-code", option_label)],
+    )
+    country_field.update(country_field_changes)
+    national_field = _field(
+        81, "phone_national_number", "National phone number", control="tel",
+    )
+    national_field.update(national_field_changes)
+    fields = [country_field, national_field]
+    if extra_country:
+        fields.append(_field(
+            82,
+            "phone_country",
+            "Alternate phone country code",
+            control="select-one",
+            options=[_option("alternate-code", "India (+91)")],
+        ))
+
+    result = build_preview(
+        facts={"contact": {"phone": "+919876543210", "phone_country": "IN"}},
+        sensitive_facts={},
+        inventory={"fields": fields, "structural_controls": []},
+        source="greenhouse",
+        source_scope="acme",
+    )
+
+    assert result["actions"] == []
+
+
+def test_country_controls_require_exact_identity_and_preserve_representation():
+    result = build_preview(
+        facts={"contact": {"country": "GE"}},
+        sensitive_facts={},
+        inventory={
+            "fields": [
+                _field(
+                    90,
+                    "country_name",
+                    "Country of residence",
+                    control="select-one",
+                    options=[_option(
+                        "south-georgia", "South Georgia & the South Sandwich Islands",
+                    )],
+                ),
+                _field(91, "country", "Country code"),
+                _field(92, "country_name", "Country name"),
+            ],
+            "structural_controls": [],
+        },
+        source="greenhouse",
+        source_scope="acme",
+    )
+
+    actions = {action["semantic_key"]: action for action in result["actions"]}
+    assert actions["country"]["value"] == "GE"
+    assert actions["country_name"]["value"] == "Georgia"
+    unresolved = {item["label"]: item for item in result["unresolved"]}
+    assert unresolved["Country of residence"]["reason_code"] == (
+        "saved_value_not_in_options"
+    )
+
+    territory_result = build_preview(
+        facts={"contact": {"country": "US"}},
+        sensitive_facts={},
+        inventory={
+            "fields": [
+                _field(
+                    95,
+                    "country",
+                    "Country of residence",
+                    control="select-one",
+                    options=[_option(
+                        "minor-outlying",
+                        "United States Minor Outlying Islands",
+                    )],
+                ),
+            ],
+            "structural_controls": [],
+        },
+        source="greenhouse",
+        source_scope="acme",
+    )
+    assert territory_result["actions"] == []
+    assert territory_result["unresolved"][0]["reason_code"] == (
+        "saved_value_not_in_options"
+    )
+
+
+def test_phone_country_option_rejects_overlapping_country_names():
+    result = build_preview(
+        facts={"contact": {"phone": "+447700900123", "phone_country": "GB"}},
+        sensitive_facts={},
+        inventory={
+            "fields": [
+                _field(
+                    93,
+                    "phone_country",
+                    "Phone country code",
+                    control="select-one",
+                    options=[_option(
+                        "virgin-islands", "Virgin Islands (UK) (+44)",
+                    )],
+                ),
+                _field(
+                    94, "phone_national_number", "National phone number", control="tel",
+                ),
+            ],
+            "structural_controls": [],
+        },
+        source="greenhouse",
+        source_scope="acme",
+    )
+    assert result["actions"] == []
+
+    territory_result = build_preview(
+        facts={"contact": {"phone": "+12025550123", "phone_country": "US"}},
+        sensitive_facts={},
+        inventory={
+            "fields": [
+                _field(
+                    96,
+                    "phone_country",
+                    "Phone country code",
+                    control="select-one",
+                    options=[_option(
+                        "minor-outlying-code",
+                        "United States Minor Outlying Islands (+1)",
+                    )],
+                ),
+                _field(
+                    97, "phone_national_number", "National phone number", control="tel",
+                ),
+            ],
+            "structural_controls": [],
+        },
+        source="greenhouse",
+        source_scope="acme",
+    )
+    assert territory_result["actions"] == []
+
+
+def test_eligibility_country_names_must_match_the_entire_country_slot():
+    yes_no = [_option("yes", "Yes"), _option("no", "No")]
+    result = build_preview(
+        facts={
+            "eligibility": {
+                "countries": [{
+                    "country": "US",
+                    "work_authorized": True,
+                    "sponsorship_required": False,
+                }],
+            },
+        },
+        sensitive_facts={},
+        inventory={
+            "fields": [
+                _field(
+                    98,
+                    "work_authorization",
+                    "Are you authorized to work in the United States Minor "
+                    "Outlying Islands?",
+                    control="select-one",
+                    hint="review",
+                    options=yes_no,
+                ),
+            ],
+            "structural_controls": [],
+        },
+        source="greenhouse",
+        source_scope="acme",
+        application_country="US",
+    )
+    assert result["actions"] == []
+    assert result["unresolved"][0]["reason_code"] == (
+        "application_country_mismatch"
+    )
