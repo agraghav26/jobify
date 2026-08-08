@@ -4,6 +4,13 @@ Jobify is a local, single-user job-search inbox for Greenhouse and Lever career 
 
 Phase 5.5 adds a private, immutable application-profile timeline and reviewed browser autofill. A locally paired Chromium Manifest V3 extension can preview deterministic mappings for retained Greenhouse and Lever application pages, then fill only actions the user approves. Unknown or ambiguous fields stay unresolved, sensitive declarations require per-form confirmation, and the extension has no submit operation. The user reviews the employer form, personally clicks Submit, and then explicitly confirms **Mark applied** in Jobify.
 
+The Application Profile editor also offers explicit, local résumé suggestions from
+DOCX and text-based PDF versions. Both parsers run in a resource-constrained local
+subprocess; extracted text is transient and never sent to a cloud service.
+Suggestions never overwrite typed fields or become approved automatically; scanned
+PDFs, ambiguous history, eligibility, sponsorship, sensitive answers, and missing
+phone country codes remain unresolved for manual review.
+
 Phase 5.4 provides the durable scraping foundation. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule defaults to four hours and is controlled independently from scraping already in progress. Optional Telegram digests remain disabled unless the enable flag, token, and chat ID are all present.
 
 Phase 5.3 company discovery remains the sole admission authority. Enter only a company name: Jobify queues background probes, retains explainable evidence, and marks the company scrape-ready only after an exact Greenhouse or Lever Board ID passes strict endpoint verification. Workday, Ashby, custom, and other sources stay visible as unsupported. Discovery never starts a scrape and never changes jobs.

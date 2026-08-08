@@ -22,6 +22,13 @@
             <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Import immutable version</button>
         </div>
     </form>
+    <div id="document-refresh-recovery" class="hidden mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
+        <p id="document-refresh-recovery-message" class="text-sm text-amber-900"></p>
+        <button id="document-refresh-retry" type="button" class="mt-2 px-3 py-2 text-sm border border-amber-500 text-amber-950 rounded-lg hover:bg-amber-100">
+            Retry document panel refresh
+        </button>
+        <p class="mt-2 text-xs text-amber-800">This performs a read-only page refresh and never repeats the earlier import, version, or archive request.</p>
+    </div>
     <div class="mt-5 space-y-3" id="application-document-list">
         {% for document in documents %}
         <article class="border rounded-lg p-4">
@@ -39,8 +46,19 @@
             {% if document.versions %}
             <ol class="mt-3 space-y-1" aria-label="{{ document.label }} version history">
                 {% for version in document.versions %}
-                <li class="text-xs text-gray-600">
-                    v{{ version.version_number }} · {{ version.original_filename }} · {{ version.byte_size }} bytes · {{ version.available_at | timeago }}{% if loop.first %} · latest{% endif %}
+                <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600">
+                    <span>v{{ version.version_number }} · {{ version.original_filename }} · {{ version.byte_size }} bytes · {{ version.available_at | timeago }}{% if loop.first %} · latest{% endif %}</span>
+                    {% if document.kind == 'resume' %}
+                    <button type="button"
+                            data-resume-suggestions
+                            data-document-id="{{ document.id }}"
+                            data-document-version-id="{{ version.id }}"
+                            data-document-version-label="{{ document.label }} · v{{ version.version_number }}"
+                            aria-label="Suggest profile fields from {{ document.label }} version {{ version.version_number }}"
+                            class="text-left sm:text-right text-indigo-700 hover:underline whitespace-nowrap">
+                        Suggest profile fields
+                    </button>
+                    {% endif %}
                 </li>
                 {% endfor %}
             </ol>

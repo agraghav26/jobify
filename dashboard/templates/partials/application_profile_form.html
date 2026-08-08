@@ -8,12 +8,19 @@
 {% set compensation = facts.get('compensation', {}) %}
 <form id="application-profile-form" class="bg-white rounded-lg shadow-sm border p-6"
       data-state-revision="{{ profile_state.revision or 0 }}">
-    <div class="flex items-start justify-between gap-3 mb-5">
+    <div class="flex items-start justify-between gap-3 mb-3">
         <div>
             <h2 class="text-lg font-semibold text-gray-900">Approved facts</h2>
             <p class="text-sm text-gray-500 mt-1">Saving creates a new immutable revision. Empty values stay unknown.</p>
         </div>
         <span class="text-xs text-gray-500 whitespace-nowrap">Contract v1</span>
+    </div>
+    <div class="profile-save-bar mb-5" aria-label="Application profile save controls">
+        <div>
+            <span id="profile-dirty-indicator" class="profile-dirty-indicator" role="status" aria-live="polite">No unsaved changes</span>
+            <p class="text-xs text-gray-500 mt-1">Review opens an exact preview. Nothing is saved until you approve it.</p>
+        </div>
+        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Review &amp; save profile</button>
     </div>
 
     <fieldset class="profile-fieldset">
@@ -100,7 +107,7 @@
 
     <fieldset class="profile-fieldset">
         <legend>Employment</legend>
-        <p class="profile-help">Entries stay ordered. Jobify uses stable local IDs automatically.</p>
+        <p class="profile-help">Entries stay ordered. Use YYYY-MM for month/year; existing YYYY-MM-DD values remain supported.</p>
         <div data-repeat-list="employment" class="space-y-3">
             {% for entry in facts.get('employment', []) %}
             <article data-repeat-item class="profile-repeat-item">
@@ -109,8 +116,8 @@
                     <label>Employer<input data-field="employer" value="{{ entry.employer or '' }}" required></label>
                     <label>Title<input data-field="title" value="{{ entry.title or '' }}"></label>
                     <label>Location<input data-field="location" value="{{ entry.location or '' }}"></label>
-                    <label>Start month/date<input data-field="start_date" value="{{ entry.start_date or '' }}" placeholder="YYYY-MM"></label>
-                    <label>End month/date<input data-field="end_date" value="{{ entry.end_date or '' }}" placeholder="YYYY-MM"></label>
+                    <label>Start year and month<input data-field="start_date" type="month" value="{% if entry.start_date %}{{ entry.start_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                    <label>End year and month<input data-field="end_date" type="month" value="{% if entry.end_date %}{{ entry.end_date[:7] }}{% endif %}" placeholder="YYYY-MM" {% if entry.current %}disabled{% endif %}></label>
                     <label class="profile-check"><input data-field="current" type="checkbox" {% if entry.current %}checked{% endif %}> Current role</label>
                 </div>
                 <button type="button" data-remove-repeat class="profile-remove">Remove employment</button>
@@ -122,6 +129,7 @@
 
     <fieldset class="profile-fieldset">
         <legend>Education</legend>
+        <p class="profile-help">Use YYYY-MM for month/year; existing YYYY-MM-DD values remain supported.</p>
         <div data-repeat-list="education" class="space-y-3">
             {% for entry in facts.get('education', []) %}
             <article data-repeat-item class="profile-repeat-item">
@@ -131,8 +139,8 @@
                     <label>Degree<input data-field="degree" value="{{ entry.degree or '' }}"></label>
                     <label>Field of study<input data-field="field_of_study" value="{{ entry.field_of_study or '' }}"></label>
                     <label>Location<input data-field="location" value="{{ entry.location or '' }}"></label>
-                    <label>Start month/date<input data-field="start_date" value="{{ entry.start_date or '' }}" placeholder="YYYY-MM"></label>
-                    <label>End month/date<input data-field="end_date" value="{{ entry.end_date or '' }}" placeholder="YYYY-MM"></label>
+                    <label>Start year and month<input data-field="start_date" type="month" value="{% if entry.start_date %}{{ entry.start_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                    <label>End year and month<input data-field="end_date" type="month" value="{% if entry.end_date %}{{ entry.end_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
                     <label>GPA<input data-field="gpa" value="{{ entry.gpa or '' }}"></label>
                 </div>
                 <button type="button" data-remove-repeat class="profile-remove">Remove education</button>
@@ -154,8 +162,8 @@
                 <div class="profile-grid">
                     <label>Name<input data-field="name" value="{{ entry.name or '' }}" required></label>
                     <label>Issuer<input data-field="issuer" value="{{ entry.issuer or '' }}"></label>
-                    <label>Issued date<input data-field="issued_date" value="{{ entry.issued_date or '' }}" placeholder="YYYY-MM"></label>
-                    <label>Expires date<input data-field="expires_date" value="{{ entry.expires_date or '' }}" placeholder="YYYY-MM"></label>
+                    <label>Issued year and month<input data-field="issued_date" type="month" value="{% if entry.issued_date %}{{ entry.issued_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                    <label>Expires year and month<input data-field="expires_date" type="month" value="{% if entry.expires_date %}{{ entry.expires_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
                 </div>
                 <button type="button" data-remove-repeat class="profile-remove">Remove certification</button>
             </article>
@@ -214,7 +222,7 @@
                     <option value="">No default</option>
                     {% for document in documents if document.kind == 'resume' %}
                     {% for version in document.versions %}
-                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('resume') == version.id %}selected{% endif %} {% if document.archived_at and active.get('document_defaults', {}).get('resume') != version.id %}disabled{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
+                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('resume') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
                     {% endfor %}
                     {% endfor %}
                 </select>
@@ -224,7 +232,7 @@
                     <option value="">No default</option>
                     {% for document in documents if document.kind == 'cover_letter' %}
                     {% for version in document.versions %}
-                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('cover_letter') == version.id %}selected{% endif %} {% if document.archived_at and active.get('document_defaults', {}).get('cover_letter') != version.id %}disabled{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
+                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('cover_letter') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
                     {% endfor %}
                     {% endfor %}
                 </select>
@@ -233,14 +241,14 @@
     </fieldset>
 
     <div class="flex flex-wrap items-center gap-3 mt-5">
-        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Review changes</button>
+        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Review &amp; save profile</button>
         <button type="reset" class="px-4 py-2 text-sm border rounded-lg text-gray-700 hover:bg-gray-50">Reset</button>
-        <span class="text-xs text-gray-500">No employer form is contacted from this page.</span>
+        <span class="text-xs text-gray-500">This opens a preview first. No employer form is contacted from this page.</span>
     </div>
 </form>
 
-<template id="profile-template-employment"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Employer<input data-field="employer" required></label><label>Title<input data-field="title"></label><label>Location<input data-field="location"></label><label>Start month/date<input data-field="start_date" placeholder="YYYY-MM"></label><label>End month/date<input data-field="end_date" placeholder="YYYY-MM"></label><label class="profile-check"><input data-field="current" type="checkbox"> Current role</label></div><button type="button" data-remove-repeat class="profile-remove">Remove employment</button></article></template>
-<template id="profile-template-education"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Institution<input data-field="institution" required></label><label>Degree<input data-field="degree"></label><label>Field of study<input data-field="field_of_study"></label><label>Location<input data-field="location"></label><label>Start month/date<input data-field="start_date" placeholder="YYYY-MM"></label><label>End month/date<input data-field="end_date" placeholder="YYYY-MM"></label><label>GPA<input data-field="gpa"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove education</button></article></template>
-<template id="profile-template-certifications"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Name<input data-field="name" required></label><label>Issuer<input data-field="issuer"></label><label>Issued date<input data-field="issued_date" placeholder="YYYY-MM"></label><label>Expires date<input data-field="expires_date" placeholder="YYYY-MM"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove certification</button></article></template>
+<template id="profile-template-employment"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Employer<input data-field="employer" required></label><label>Title<input data-field="title"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label class="profile-check"><input data-field="current" type="checkbox"> Current role</label></div><button type="button" data-remove-repeat class="profile-remove">Remove employment</button></article></template>
+<template id="profile-template-education"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Institution<input data-field="institution" required></label><label>Degree<input data-field="degree"></label><label>Field of study<input data-field="field_of_study"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label>GPA<input data-field="gpa"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove education</button></article></template>
+<template id="profile-template-certifications"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Name<input data-field="name" required></label><label>Issuer<input data-field="issuer"></label><label>Issued year and month<input data-field="issued_date" type="month" placeholder="YYYY-MM"></label><label>Expires year and month<input data-field="expires_date" type="month" placeholder="YYYY-MM"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove certification</button></article></template>
 <template id="profile-template-screening_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Exact question<input data-field="question" required></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Approved answer<input data-field="value" required></label><label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Board ID scope<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove answer</button></article></template>
 <template id="profile-template-sensitive_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Exact declaration<input data-field="question" required></label><label>Category<select data-field="category"><option value="demographic">Demographic</option><option value="legal_declaration">Legal declaration</option><option value="disability">Disability</option><option value="veteran">Veteran</option><option value="criminal_history">Criminal history</option><option value="salary_history">Salary history</option><option value="other_sensitive">Other sensitive</option></select></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Approved answer<input data-field="value" required></label><label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Board ID scope<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove sensitive declaration</button></article></template>

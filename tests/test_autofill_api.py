@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta, timezone
+import io
 from pathlib import Path
 import threading
 import time
@@ -113,6 +114,17 @@ def _profile_payload(*, expected_revision: int, first_name: str = "Ada") -> dict
     }
 
 
+def _resume_docx_bytes(lines: list[str]) -> bytes:
+    import docx
+
+    document = docx.Document()
+    for line in lines:
+        document.add_paragraph(line)
+    output = io.BytesIO()
+    document.save(output)
+    return output.getvalue()
+
+
 def _pair(client: TestClient) -> tuple[str, str, str]:
     attempt = client.post("/api/autofill/pairing-attempts")
     assert attempt.status_code == 201
@@ -185,6 +197,10 @@ def test_profile_sensitive_projection_and_second_revision(autofill_client):
     assert "Compensation preferences" in page.text
     assert "Writing | https://ada.example.test/writing" in page.text
     assert 'value="annual"' in page.text
+    assert page.text.count("Review &amp; save profile") == 2
+    assert "Start year and month" in page.text
+    assert "existing YYYY-MM-DD values remain supported" in page.text
+    assert "Save approved profile revision" in page.text
     assert "stored as plaintext in your private local SQLite database" in page.text
     assert '"includeIndicatorStyles":false' in page.text
 
@@ -251,6 +267,68 @@ def test_managed_document_import_and_job_selection(autofill_client):
     profile_page = client.get("/application-profile", headers={"Accept": "text/html"})
     assert "2 immutable versions" in profile_page.text
     assert "Add a new immutable version" in profile_page.text
+
+
+def test_managed_resume_produces_transient_local_unapproved_suggestions(
+    autofill_client,
+):
+    client, database, _documents, _job_id = autofill_client
+    resume = client.post(
+        "/api/application-documents", json={"kind": "resume", "label": "Parser"}
+    ).json()
+    content = _resume_docx_bytes([
+        "Email: resume@example.test",
+        "Phone: +91 98765 43210",
+        "SKILLS",
+        "Python, SQLite",
+        "PRIVATE SUMMARY SENTENCE MUST NOT LEAK",
+        "WORK EXPERIENCE",
+        "Example Labs | Engineer | Bengaluru | 2022-01 | Present",
+        "Eligibility: authorised; sponsorship not required",
+    ])
+    version = client.post(
+        f"/api/application-documents/{resume['id']}/versions",
+        files={
+            "file": (
+                "resume.docx",
+                content,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+    )
+    assert version.status_code == 201, version.text
+
+    response = client.post(
+        f"/api/application-documents/{resume['id']}/versions/"
+        f"{version.json()['id']}/profile-suggestions"
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["status"] == "ready"
+    assert result["document_id"] == resume["id"]
+    assert result["document_version_id"] == version.json()["id"]
+    assert result["document_sha256"] == version.json()["sha256"]
+    assert all(item["review_state"] == "unapproved" for item in result["suggestions"])
+    paths = {item["field_path"] for item in result["suggestions"]}
+    assert {"contact.email", "contact.phone", "skills", "employment"} <= paths
+    assert not paths.intersection({
+        "eligibility", "compensation", "screening_answers", "sensitive_facts"
+    })
+    assert "PRIVATE SUMMARY SENTENCE MUST NOT LEAK" not in response.text
+
+    other = client.post(
+        "/api/application-documents", json={"kind": "resume", "label": "Other"}
+    ).json()
+    mismatch = client.post(
+        f"/api/application-documents/{other['id']}/versions/"
+        f"{version.json()['id']}/profile-suggestions"
+    )
+    assert mismatch.status_code == 404
+
+    conn = get_connection(database)
+    assert conn.execute("SELECT COUNT(*) FROM application_profile_revisions").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM autofill_events").fetchone()[0] == 0
+    conn.close()
 
 
 def test_slow_document_import_does_not_block_asgi_event_loop(

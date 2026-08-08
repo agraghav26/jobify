@@ -2,13 +2,15 @@
 
 This is the concise handoff for maintainers and coding agents. Runtime counts are not product truth because normal user activity and scrapes change them.
 
-Last reviewed: 2026-08-07.
+Last reviewed: 2026-08-08.
 
 ## Working now — Phase 5.5
 
 - SQLite schema v5 provides one authoritative immutable application-profile timeline, separately serialized sensitive facts, document defaults, and per-job pinned selections.
 - Managed resume and cover-letter versions are private immutable PDF/DOCX copies with opaque storage names, content/type/size/hash validation, archival without deletion, and a verified database-plus-document backup command.
 - The Application Profile dashboard provides structured editing, normalization review before approval, revision history/reactivation, document/version management, exact screening answers, and explicit sensitive declarations.
+- Document imports preserve unsaved profile edits and pending review state. Current employment disables its end month, the whole-profile review/save action remains visible on the long form, and navigation warns about unapproved changes.
+- An explicit local résumé helper can propose unapproved facts from single-slot, resource-isolated, bounded DOCX and text-based PDF extraction with external PDF decoders disabled. Suggestions never overwrite non-empty fields, use reference contacts, infer eligibility/sensitive answers/country codes, or bypass the normal profile review and approval; raw extracted text is neither stored nor logged.
 - The reviewed-autofill bridge is disabled by default. When explicitly enabled, it requires exact loopback Host/origin controls, CSRF protection for dashboard writes, protocol and installation headers, an exact paired Chromium origin, hashed credentials, and short-lived fill capabilities.
 - The Chromium Manifest V3 extension uses active-tab access and optional localhost permission, supports known Greenhouse and Lever forms, and has no persistent ATS host permission or third-party network dependency.
 - Every fill begins with a non-mutating preview. Server and extension independently fail closed for unknown, ambiguous, sensitive, prohibited, stale, or unsupported fields; sensitive actions require per-form reconfirmation.
@@ -46,14 +48,17 @@ Last reviewed: 2026-08-07.
 - There is no email/browser-push notification, LinkedIn ingestion, cross-source grouping, Workday/Ashby ingestion adapter, scoring, public hosting, or authentication.
 - Discovery and live board availability remain network-dependent; retained evidence and retries survive restarts.
 - Reviewed autofill currently supports only recognized public Greenhouse and Lever application DOM contracts in Chromium. Unknown variants and every other portal require manual application.
+- Résumé suggestions do not OCR scanned PDFs and deliberately parse only conservative explicit values or clearly structured records; ambiguous history remains manual.
 - Sensitive profile values are plaintext in the private local SQLite database by explicit design. They are isolated from normal projections/logs; Jobify enforces single-user file modes for SQLite, sidecars, managed documents, and backup trees, while device access controls and private-data backups remain required.
 - The extension bridge and profile are local single-user features, not authentication or safe public-hosting boundaries.
 
 ## Recommended next batch
 
-1. Observe at least one due four-hour scheduled cycle and its request, reconciliation, inbox, and worker-health evidence while Telegram remains disabled.
-2. Perform the controlled local Phase 5.5 rollout: migrate through one normal entrypoint, create the first profile/document backup, manually load and pair the reviewed-autofill extension, and run a user-observed canary while Telegram stays disabled.
-3. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, resume-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
+1. Review and deploy the editor/résumé-suggestion follow-up without a schema migration, then restart the dashboard while preserving the current schedule and keeping Telegram and the autofill bridge disabled.
+2. Use the already managed résumé to review suggestions, approve the first profile revision, and immediately create a verified private-data backup.
+3. Design the country-aware eligibility and international phone-control follow-up before enabling reviewed autofill; authorization/sponsorship facts must be scoped to an application country and phone splitting must never infer a country code.
+4. After the profile contract is settled, manually load/pair the extension and run one user-observed Greenhouse and Lever fixture/canary while Telegram stays disabled.
+5. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, broad résumé-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
 
 The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
 [MARKET_RESEARCH.md](MARKET_RESEARCH.md).
@@ -68,4 +73,4 @@ The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). Th
 
 ## Last verification
 
-On 2026-08-07, `make check` passed and all 395 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, backup directories, document stores, local HTML fixtures, and mocked transports. The active database, registry, managed-document inventory, and repository backup inventory remained byte-identical across the full suite. On 2026-08-06, `npm run extension:check` passed all 39 TypeScript/security tests and built the extension; all 14 Mermaid diagrams validated. Two consecutive asset builds were byte-identical (`tailwind.css` SHA-256 `818e514c6a519f9c47d59b0eb5968b6fbae187347a7a00631946dadbca46d368`; `htmx.min.js` SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). Two deterministic extension packages were byte-identical (ZIP SHA-256 `450f481883749355146013728777fe3202db1b1b7efa59e23f784792f1979ba2`). No live ATS application form was contacted or submitted, and no live smoke check was needed for this isolated Phase 5.5 implementation. Runtime counts are deliberately not frozen in documentation. The running scheduler, browser installation, and Telegram configuration were not used or changed.
+On 2026-08-08, `make check` passed and all 422 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, backup directories, document stores, resource-constrained résumé-parser subprocesses, generated DOCX/PDF bytes, local HTML fixtures, and mocked transports. Dependency validation reported no broken requirements, all 14 Mermaid diagrams validated, and two consecutive Tailwind builds were byte-identical (CSS SHA-256 `15c72e953d8ce86df4721727b90f85874f637d594582645a4d23b7053ac587ea`). The active database, running scheduler, browser installation, extension bridge, Telegram configuration, and live ATS endpoints were not used or changed. On 2026-08-06, `npm run extension:check` passed all 39 TypeScript/security tests and built the unchanged extension. Its two deterministic packages were byte-identical (ZIP SHA-256 `450f481883749355146013728777fe3202db1b1b7efa59e23f784792f1979ba2`). Runtime counts are deliberately not frozen in documentation.

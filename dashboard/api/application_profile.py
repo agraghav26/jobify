@@ -8,12 +8,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
+from autofill.contracts import AutofillValidationError, validate_uuid
 from autofill.documents import (
     archive_document,
     create_document,
     import_document_version,
     list_document_versions,
     list_documents,
+    read_document_version,
 )
 from autofill.profile import (
     activate_profile_revision,
@@ -25,6 +27,7 @@ from autofill.profile import (
     set_job_application_selection,
     validate_profile_payload,
 )
+from autofill.resume_extraction import extract_resume_suggestions
 from dashboard.deps import get_config, get_db
 
 
@@ -250,6 +253,39 @@ def application_document_versions(
         versions = list_document_versions(conn, document_id)
         return {
             "versions": [_public_document_version(version) for version in versions]
+        }
+    except ValueError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post(
+    "/api/application-documents/{document_id}/versions/{version_id}/profile-suggestions"
+)
+def application_document_profile_suggestions(
+    document_id: str = Path(min_length=1, max_length=100),
+    version_id: str = Path(min_length=1, max_length=100),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Return transient, unapproved local profile suggestions for one resume."""
+    settings = get_config()
+    try:
+        normalized_document_id = validate_uuid(document_id, field="Document ID")
+        metadata, content = read_document_version(
+            conn,
+            storage_dir=settings.application_documents_dir,
+            version_id=version_id,
+            expected_document_id=normalized_document_id,
+        )
+        if metadata["kind"] != "resume":
+            raise AutofillValidationError(
+                "Profile suggestions require a resume document",
+                reason_code="resume_document_required",
+            )
+        result = extract_resume_suggestions(content, metadata["media_type"])
+        return {
+            "document_id": normalized_document_id,
+            "document_version_id": metadata["id"],
+            **result,
         }
     except ValueError as exc:
         raise _http_error(exc) from exc
