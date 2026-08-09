@@ -23,10 +23,13 @@ The current Phase 5.5.1 boundary has four local trust zones:
 3. The localhost dashboard owns profile/document management and exposes an
    opt-in protocol-v2 extension bridge restricted to one exact loopback origin,
    paired Chromium origins, bearer hashes, installation IDs, and short-lived fill
-   capabilities.
+   capabilities. Session and approved-document reads use authenticated POST so
+   Chromium supplies Origin without weakening the missing/null-origin rejection.
 4. The Manifest V3 extension inventories only the active supported application tab,
-   previews before mutation, re-fingerprints before fill, and has no code path for
-   final submission.
+   opens its side panel from an explicit toolbar action that grants temporary
+   `activeTab`, previews before mutation, re-fingerprints before fill, and has no code
+   path for final submission. Pairing survives the bounded post-permission tab retry
+   path, and fresh installation identity is single-flight.
 
 `autofill/` owns validation, deterministic mapping, pairing, capabilities, managed
 documents, sanitized audit, and explicit application confirmation. `extension/src/`

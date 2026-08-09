@@ -169,14 +169,13 @@ class DashboardSecurityMiddleware:
 
         is_bridge = _is_bridge_path(path)
         if is_bridge:
-            if origin is not None and not is_extension_origin(origin):
-                return JSONResponse(
-                    {"detail": "Extension origin is not allowed"}, status_code=403
+            if not is_extension_origin(origin):
+                detail = (
+                    "Extension origin is required"
+                    if origin is None
+                    else "Extension origin is not allowed"
                 )
-            if method == "OPTIONS" and not is_extension_origin(origin):
-                return JSONResponse(
-                    {"detail": "Extension origin is required"}, status_code=403
-                )
+                return JSONResponse({"detail": detail}, status_code=403)
             return None
 
         if origin is not None and not _same_dashboard_origin(

@@ -49,10 +49,12 @@ const previewCard = byId("preview-card");
 const fillCard = byId("fill-card");
 const resultCard = byId("result-card");
 const loopbackPermission = "http://127.0.0.1/*";
+const activeTargetRetryDelaysMs = [100, 250, 500] as const;
 
 byId("pairing-form").addEventListener("submit", (event) => { void pair(event); });
 byId("forget-button").addEventListener("click", () => { void forgetPairing(); });
 byId("preview-button").addEventListener("click", () => { void buildPreview(); });
+byId("refresh-target-button").addEventListener("click", () => { void refreshTarget(true); });
 byId("approval-form").addEventListener("submit", (event) => { void approve(event); });
 byId("fill-button").addEventListener("click", () => { void fill(); });
 byId("undo-button").addEventListener("click", () => { void undo(); });
@@ -87,7 +89,7 @@ async function initialize(): Promise<void> {
       byButton("preview-button").disabled = true;
       return;
     }
-    await refreshTarget();
+    await refreshTarget(true);
   } catch (error) {
     if (isExtensionRestart(error)) renderExtensionRestartRequired();
     else showError(error);
@@ -111,7 +113,7 @@ async function pair(event: Event): Promise<void> {
     byId("forget-button").hidden = false;
     targetCard.hidden = false;
     text(connectionStatus, pairing.paired ? "Paired with local Jobify." : "Pairing failed.");
-    await refreshTarget();
+    await refreshTarget(true);
   } catch (error) {
     await chrome.permissions.remove({ origins: [loopbackPermission] });
     showError(error);
@@ -138,21 +140,52 @@ async function forgetPairing(): Promise<void> {
   }
 }
 
-async function refreshTarget(): Promise<void> {
+async function refreshTarget(retryTransient = false): Promise<void> {
+  const retryButton = byButton("refresh-target-button");
+  setBusy(retryButton, true);
   try {
-    state.active = await send<ActiveContext>({ type: "GET_ACTIVE_TARGET" });
+    state.active = await activeContextWithBoundedRetry(retryTransient);
     text(targetStatus, `${titleCase(state.active.target.platform)} · ${state.active.target.sourceScope} · job ${state.active.target.sourceJobId}`);
+    targetStatus.className = "";
+    retryButton.hidden = true;
     byButton("preview-button").disabled = false;
   } catch (error) {
     state.active = null;
-    text(targetStatus, humanError(error));
+    text(
+      targetStatus,
+      errorCode(error) === "active_tab_unavailable"
+        ? "Jobify temporarily lost access to the application tab after the browser permission prompt. Return to the application tab, then reopen Jobify from its toolbar icon. Your pairing is still saved. If access is already granted, try checking again."
+        : humanError(error),
+    );
     targetStatus.className = "error";
     byButton("preview-button").disabled = true;
+    retryButton.hidden = false;
+  } finally {
+    setBusy(retryButton, false);
   }
 }
 
+async function activeContextWithBoundedRetry(retryTransient: boolean): Promise<ActiveContext> {
+  let lastError: unknown = new Error("active_tab_unavailable");
+  const delays = retryTransient ? [0, ...activeTargetRetryDelaysMs] : [0];
+  for (const delayMs of delays) {
+    if (delayMs > 0) await delay(delayMs);
+    try {
+      return await send<ActiveContext>({ type: "GET_ACTIVE_TARGET" });
+    } catch (error) {
+      lastError = error;
+      if (errorCode(error) !== "active_tab_unavailable") throw error;
+    }
+  }
+  throw lastError;
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => { setTimeout(resolve, milliseconds); });
+}
+
 async function buildPreview(): Promise<void> {
-  await refreshTarget();
+  await refreshTarget(true);
   if (!state.active) return;
   setBusy(byButton("preview-button"), true);
   resetAfterPreview();
@@ -571,7 +604,7 @@ function showError(error: unknown): void {
 }
 
 function humanError(error: unknown): string {
-  const code = error instanceof Error ? error.message : "extension_operation_failed";
+  const code = errorCode(error);
   const messages: Record<string, string> = {
     extension_not_paired: "Pair this browser from the Jobify dashboard first.",
     bridge_disabled: "The local extension bridge is disabled in Jobify.",
@@ -589,6 +622,10 @@ function humanError(error: unknown): string {
     approval_retry_selection_changed_repreview_required: "The approval choices changed after an uncertain response. Build a fresh preview before retrying.",
   };
   return messages[code] ?? `Jobify stopped safely (${code}).`;
+}
+
+function errorCode(error: unknown): string {
+  return error instanceof Error ? error.message : "extension_operation_failed";
 }
 
 function setBusy(button: HTMLButtonElement, busy: boolean): void {

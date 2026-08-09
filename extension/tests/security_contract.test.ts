@@ -65,3 +65,27 @@ test("sidepanel renders mutation and audit failures before any result report ret
   assert.match(panel, /if \(!state\.active \|\| !state\.captured \|\| !state\.approval \|\| state\.fillResult\) return/);
   assert.ok(panel.indexOf("renderResult(state.fillResult)") < panel.indexOf("await reportCurrentResult()"));
 });
+
+test("Chromium-authenticated bridge reads use POST without relaxing exact-origin checks", async () => {
+  const worker = await readFile(path.join(root, "extension/src/background/service_worker.ts"), "utf8");
+  assert.match(
+    worker,
+    /case "GET_SESSION":[\s\S]*?bridgeJson\("\/session", \{ method: "POST" \}\)/,
+  );
+  assert.doesNotMatch(worker, /bridgeJson\("\/session", \{ method: "GET" \}\)/);
+  assert.match(
+    worker,
+    /previews\/\$\{approval\.previewId\}\/document\/\$\{action\.documentKind\}`,[\s\S]*?method: "POST"/,
+  );
+  assert.match(worker, /Authorization: `Bearer \$\{pairing\.accessToken\}`/);
+  assert.match(worker, /"X-Jobify-Installation": pairing\.installationId/);
+  assert.match(worker, /"X-Jobify-Protocol": String\(PROTOCOL_VERSION\)/);
+});
+
+test("the toolbar action grants temporary active-tab access before opening", async () => {
+  const worker = await readFile(path.join(root, "extension/src/background/service_worker.ts"), "utf8");
+  assert.match(worker, /chrome\.action\.onClicked\.addListener\(\(tab\) =>/);
+  assert.match(worker, /chrome\.sidePanel\.open\(\{ tabId: tab\.id \}\)/);
+  assert.match(worker, /setPanelBehavior\(\{ openPanelOnActionClick: false \}\)/);
+  assert.doesNotMatch(worker, /openPanelOnActionClick: true/);
+});

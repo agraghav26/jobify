@@ -1,10 +1,16 @@
 # Jobify product roadmap
 
-Status: Phase 5.5.1 implemented; later phases remain proposals
+Status: Phases 1 through 5.5.1 implemented; Phases 5.6 through 5.8 remain proposals
 
 Proposed: 2026-08-02
-Phase 5.5 implemented: 2026-08-06
+Phases 1–5 implemented: 2026-04-13
+Phases 5.1–5.4 implemented: 2026-08-02
+Phase 5.5 plan documented: 2026-08-06
+Phase 5.4.1 label correction implemented: 2026-08-07
+Phase 5.5 implemented on main: 2026-08-07
 Phase 5.5.1 country hardening implemented: 2026-08-08
+Phase 5.5.1 profile-editor simplification implemented: 2026-08-09
+Phase 5.5.1 local-extension canary hardening verified: 2026-08-09
 
 Current implemented phase: 5.5.1
 
@@ -16,6 +22,85 @@ defined by [JOBIFY_GUIDE.md](JOBIFY_GUIDE.md), current verification by
 [STATUS.md](STATUS.md), and locked rationale by [DECISIONS.md](DECISIONS.md).
 The market evidence behind these proposals is in
 [MARKET_RESEARCH.md](MARKET_RESEARCH.md).
+
+## Complete phase map
+
+This table is the repository phase index from the first implementation to the current
+proposals. Canonical runtime behavior remains in the guide and current verification
+remains in status. An implemented historical phase can later be hardened or
+superseded operationally without pretending that the original work never existed.
+
+| Phase | Name | Status | Delivered or proposed outcome |
+|---|---|---|---|
+| 1 | Skeleton and foundation | Implemented | Local configuration, SQLite, logging, modular Python packages, Make targets, and fixture-based tests. |
+| 2 | ATS classification utility | Implemented historically; operationally superseded by 5.3 | Company sync and bounded ATS/career-page classification. The compatibility CLI now delegates admission decisions to verified discovery. |
+| 3 | Greenhouse and Lever career-board scrapers | Implemented and later hardened by 5.1/5.2 | Shared scraper pipeline plus Greenhouse and Lever adapters and explicit one-off execution. |
+| 4 | Provider-dispatched résumé tailoring | Implemented | Optional Anthropic, OpenAI, or Ollama dispatch and a truthful résumé-tailoring CLI; the dashboard preview followed in Phase 5, and both remain separate from reviewed form autofill. |
+| 5 | Dashboard with live data | Implemented | Local FastAPI/Jinja/HTMX interface for jobs, companies, pipeline state, scrape controls, history, and résumé tailoring. |
+| 5.1 | Exact source identity and verified rebuild foundation | Implemented | Schema-v1 exact source-occurrence identity, quarantine instead of guessing, and verified backup/atomic legacy rebuild boundaries. |
+| 5.2 | Exact-source ingest and authoritative lifecycle reconciliation | Implemented | Safe automatic migration/preservation, complete exact-scope reconciliation, partial-snapshot safety, persistent ordering, reversible close/reopen state, and append-only lifecycle evidence. |
+| 5.3 | Verified company discovery | Implemented | Durable name-only onboarding, immutable discovery evidence, exact Board-ID verification, shared scrape eligibility, and SQLite-authoritative registry outbox. |
+| 5.4 | Durable scheduling and notifications | Implemented | One durable scrape queue, coalescing, retries, leases, cancellation, four-hour-capable scheduling, reconciliation-gated inbox events, and optional Telegram. |
+| 5.4.1 | Scheduled/catch-up label correction | Implemented | Future requests use `scheduled_catch_up` only when at least two interval boundaries are due; retained history is not rewritten. |
+| 5.5 | Your application details and reviewed autofill | Implemented | Immutable local application facts/documents, explicit pairing, deterministic Greenhouse/Lever preview, approved fill, Undo, and manual-only Submit. |
+| 5.5.1 | Country-aware and rollout hardening | Implemented | Separate residence/phone/application countries, country-scoped eligibility, safer résumé suggestions, simplified profile UX, protocol v2, and hardened extension session/active-tab recovery. |
+| 5.6 | Explainable Fit and Priority Inbox | Proposed; decisions pending | Deterministic dealbreakers, evidence-backed fit assessment, durable scoring, ranking/filtering, feedback, and optional score-aware notifications. |
+| 5.7 | Application Workspace | Proposed | Shortlists, next actions, reminders, notes, interview/outcome tracking, analytics, and reviewed job-specific document work. |
+| 5.8 | Coverage Expansion | Proposed | Ashby first, safe saved-link/email imports, and additional autofill adapters only after the same identity, pagination, and fail-closed proof. |
+
+Phases 5.1 and 5.2 had no standalone roadmap titles or commits. Their descriptive
+names are reconstructed from the phase-labelled migration, rebuild, tests, and guide;
+Phases 5.1–5.4 landed together in commit `a9d1835`.
+
+### Numbering history
+
+The April 2026 prototype roadmap marked Phases 1–5 complete and listed integer
+Phases 6–14 as planned work such as LinkedIn scraping, more ATS adapters, email
+ingestion, referrals, Telegram, recruiter outreach, and interview preparation. Those
+integer phases never landed and were later superseded. By 2026-08-02, the maintained
+implementation and documentation had moved to the decimal 5.x sequence: some safe
+pieces landed in 5.1–5.5.1, risky platform automation stayed deferred, and the
+current future sequence became decimal Phases 5.6–5.8 above. In particular, the old
+integer **Phase 6** is not the current **Phase 5.6**.
+
+## Implemented Phase 1–5 — Original local foundation
+
+### Phase 1 — Skeleton and foundation
+
+Established the local Python project, environment/YAML configuration, SQLite access,
+structured logging, modular `core`/`scrapers`/`features`/`dashboard` boundaries,
+Make targets, and deterministic fixture tests. Later migrations replaced the original
+schema, but the local single-user and optional-AI boundaries remain.
+
+### Phase 2 — ATS classification utility
+
+Added company-list synchronization plus bounded detection for known ATS platforms,
+including Greenhouse, Lever, Workday, and Ashby, alongside `other`, custom, and
+unknown classification using endpoint probes, career-page evidence, signatures, and
+manual URL hints. This phase is retained as historical tooling only: Phase 5.3 now owns
+durable evidence, exact Board-ID verification, conflicts, and scrape admission.
+
+### Phase 3 — Greenhouse and Lever career-board scrapers
+
+Introduced the shared scraper contract, Greenhouse and Lever adapters, normalized job
+records, explicit company/platform/all execution, and fixture-backed parsing. Phases
+5.1 and 5.2 later replaced heuristic deduplication and additive-only behavior with
+exact occurrence identity and authoritative reversible reconciliation.
+
+### Phase 4 — Provider-dispatched résumé tailoring
+
+Added optional Anthropic, OpenAI, and local Ollama dispatch plus a CLI tailoring flow
+grounded in an existing résumé and job description. The dashboard preview followed
+in Phase 5. Both degrade cleanly when no model is configured. This is still distinct
+from the Phase 5.5 local résumé extractor and deterministic employer-form fill;
+tailoring output never becomes an approved application fact automatically.
+
+### Phase 5 — Dashboard with live data
+
+Made the localhost FastAPI/Jinja/HTMX dashboard the normal interface for jobs,
+companies, pipeline status, scrape actions/history, filters, pagination, and résumé
+tailoring. Later 5.x phases expanded this interface rather than creating a separate
+terminal product.
 
 ## Product direction
 
@@ -34,26 +119,55 @@ answer to the first. Phase 5.5/5.5.1 implements the selected reviewed browser-au
 its structured profile can also become an input to the second and third questions in
 the following matching phase.
 
-## Current foundation — Phase 5.4
+## Implemented Phase 5.1–5.4 — Trusted ingestion and automation foundation
 
-Already implemented:
+### Phase 5.1 — Exact source identity and verified rebuild foundation
 
-- verified Greenhouse/Lever company admission and exact source identity;
-- authoritative complete/partial reconciliation with reversible source lifecycle;
-- durable manual and scheduled scrape requests, scope coalescing, retries, leases,
-  cancellation, and stale-result fencing;
-- a four-hour-capable global schedule and exact-once in-dashboard new-job inbox;
-- optional Telegram delivery, disabled unless explicitly configured;
-- a local five-state application workflow and transient resume-tailoring preview.
+Introduced schema-v1 exact `(source, source_scope, source_job_id)` occurrence
+identity, strict normalized source contracts, quarantine for unusable/conflicting
+observations, and verified backup plus atomic legacy rebuild boundaries. No fuzzy
+similarity is allowed to merge or erase source occurrences.
 
-The remaining important gaps are matching/ranking, a structured preference profile,
+### Phase 5.2 — Exact-source ingest and authoritative lifecycle reconciliation
+
+Added safe automatic migration/preservation and separated user workflow from portal
+availability. A complete authoritative snapshot may close an absent occurrence
+immediately; failed, partial, quarantined, superseded, or cancelled work closes
+nothing. Positive sightings update or reopen, per-scope `(snapshot_at, scrape_id)`
+ordering fences late responses, and every actual close/reopen transition remains
+append-only.
+
+### Phase 5.3 — Verified company discovery
+
+Replaced classification-as-admission with durable name-only discovery, immutable
+evidence, bounded retry/cancellation/recovery, exact Greenhouse/Lever Board-ID proof,
+explicit scope-conflict resolution, a shared eligibility predicate, fail-closed HTTP
+safety, and a SQLite-authoritative registry outbox. Discovery never scrapes or changes
+jobs.
+
+### Phase 5.4 — Durable scheduling and notifications
+
+Moved company, Scrape All, CLI, Run now, and scheduled triggers onto one durable
+SQLite request/work queue with exact-scope coalescing, cancellation, retries, leases,
+three-company global concurrency, and pre-apply fencing. Added the adjustable global
+elapsed-time schedule, reconciliation-gated exact-once dashboard inbox, and optional
+activation-watermarked Telegram digests that remain disabled by default.
+
+### Phase 5.4.1 — Scheduled/catch-up label correction
+
+Normal one-boundary wake-ups remain `scheduled`; only two or more elapsed boundaries
+produce `scheduled_catch_up`. The correction applies prospectively and never rewrites
+retained request history.
+
+The remaining important gaps are matching/ranking, structured career preferences,
 job-specific generated material, deeper follow-up workflow, and broader source
 coverage.
 
 ## Implemented Phase 5.5/5.5.1 — Your application details and reviewed autofill
 
-Product boundary approved: 2026-08-02. Implemented: 2026-08-06. Profile-editor UX
-refined: 2026-08-08. The user gets application forms filled from saved details, with
+Product boundary approved: 2026-08-02. Plan documented: 2026-08-06. Implemented on
+main: 2026-08-07. Profile-editor UX refined: 2026-08-09. The user gets application
+forms filled from saved details, with
 mandatory employer-form preview/review and a user-controlled final Submit click.
 
 ### Outcome
@@ -232,6 +346,10 @@ Phase 5.5/5.5.1 was implemented against these gates:
    a collapsed previous-version restore path, plain-language optional/advanced
    sections, and collapsed browser-autofill setup without changing extension preview
    or sensitive-answer gates.
+8. **Local-extension canary hardening:** authenticated POST session/document reads
+   with strict Origin retained, explicit toolbar-granted active-tab access, bounded
+   post-permission recovery without re-pairing, single-flight installation identity,
+   and production-MV3 disposable-profile regression evidence.
 
 These are engineering batches inside one phase. They do not require the user to
 manually edit the database or operate a queue.

@@ -113,6 +113,16 @@ def test_extension_cors_is_narrow_and_never_global(security_client):
     assert "x-jobify-installation" in allowed
     assert "*" not in allowed
 
+    missing_origin = security_client.post("/api/extension/v2/session")
+    assert missing_origin.status_code == 403
+    assert "access-control-allow-origin" not in missing_origin.headers
+
+    null_origin = security_client.post(
+        "/api/extension/v2/session", headers={"Origin": "null"}
+    )
+    assert null_origin.status_code == 403
+    assert "access-control-allow-origin" not in null_origin.headers
+
     lookalike = security_client.get(
         "/api/extension/v20/session", headers={"Origin": origin}
     )

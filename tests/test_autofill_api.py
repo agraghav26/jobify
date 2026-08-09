@@ -548,7 +548,7 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
     document_url = (
         f"/api/extension/v2/previews/{preview['preview_id']}/document/resume"
     )
-    assert client.get(document_url, headers=headers).status_code == 412
+    assert client.post(document_url, headers=headers).status_code == 412
     approved = client.post(
         f"/api/extension/v2/previews/{preview['preview_id']}/approve",
         headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
@@ -562,7 +562,12 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
     download_headers = {
         **headers, "X-Jobify-Capability": approved["capability"]
     }
-    downloaded = client.get(document_url, headers=download_headers)
+    missing_download_origin = dict(download_headers)
+    missing_download_origin.pop("Origin")
+    assert client.post(
+        document_url, headers=missing_download_origin
+    ).status_code == 403
+    downloaded = client.post(document_url, headers=download_headers)
     assert downloaded.status_code == 200
     assert downloaded.content == pdf
     assert downloaded.headers["content-disposition"] == (
@@ -570,7 +575,8 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
     )
     assert downloaded.headers["x-content-sha256"] == version["sha256"]
     assert "private-resume.pdf" not in downloaded.headers["content-disposition"]
-    assert client.get(
+    assert client.get(document_url, headers=download_headers).status_code == 200
+    assert client.post(
         document_url.replace("/resume", "/cover_letter"),
         headers=download_headers,
     ).status_code == 404
@@ -578,7 +584,7 @@ def test_document_download_is_scoped_to_approved_action_and_pairing(autofill_cli
     # A second authenticated installation cannot replay another pairing's
     # otherwise-valid capability against the preview ID.
     _other_id, other_token, other_installation = _pair(client)
-    assert client.get(
+    assert client.post(
         document_url,
         headers={
             **_extension_headers(other_token, other_installation),
@@ -603,16 +609,16 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
 
     missing_protocol = dict(headers)
     missing_protocol.pop("X-Jobify-Protocol")
-    assert client.get(
+    assert client.post(
         "/api/extension/v2/session", headers=missing_protocol
     ).status_code == 426
     wrong_installation = dict(headers)
     wrong_installation["X-Jobify-Installation"] = str(uuid.uuid4())
-    assert client.get(
+    assert client.post(
         "/api/extension/v2/session", headers=wrong_installation
     ).status_code == 403
 
-    session = client.get("/api/extension/v2/session", headers=headers)
+    session = client.post("/api/extension/v2/session", headers=headers)
     assert session.status_code == 200
     assert session.json() == {
         "pairing_id": pairing_id,
@@ -820,7 +826,55 @@ def test_pair_preview_approve_result_confirm_and_revoke(autofill_client):
 
     revoked = client.post(f"/api/autofill/pairings/{pairing_id}/revoke")
     assert revoked.status_code == 200
-    assert client.get("/api/extension/v2/session", headers=headers).status_code == 401
+    assert client.post("/api/extension/v2/session", headers=headers).status_code == 401
+
+
+def test_session_post_requires_exact_authentication_bindings(autofill_client):
+    client, _database, _documents, _job_id = autofill_client
+    pairing_id, token, installation_id = _pair(client)
+    headers = _extension_headers(token, installation_id)
+    path = "/api/extension/v2/session"
+
+    accepted = client.post(path, headers=headers)
+    assert accepted.status_code == 200
+    assert accepted.json()["pairing_id"] == pairing_id
+    assert accepted.headers["access-control-allow-origin"] == EXTENSION_ORIGIN
+
+    missing_origin = dict(headers)
+    missing_origin.pop("Origin")
+    assert client.post(path, headers=missing_origin).status_code == 403
+
+    null_origin = {**headers, "Origin": "null"}
+    assert client.post(path, headers=null_origin).status_code == 403
+
+    wrong_origin = {
+        **headers,
+        "Origin": "chrome-extension://" + ("b" * 32),
+    }
+    assert client.post(path, headers=wrong_origin).status_code == 401
+
+    wrong_installation = {
+        **headers,
+        "X-Jobify-Installation": str(uuid.uuid4()),
+    }
+    assert client.post(path, headers=wrong_installation).status_code == 403
+
+    missing_bearer = dict(headers)
+    missing_bearer.pop("Authorization")
+    assert client.post(path, headers=missing_bearer).status_code == 401
+
+    wrong_protocol = {**headers, "X-Jobify-Protocol": "1"}
+    assert client.post(path, headers=wrong_protocol).status_code == 426
+
+    assert (
+        client.post(path, headers={**headers, "Host": "evil.example"}).status_code
+        == 400
+    )
+
+    # GET remains a strict compatibility probe; it never gains a missing-origin
+    # exception for Chromium's request behavior.
+    assert client.get(path, headers=headers).status_code == 200
+    assert client.get(path, headers=missing_origin).status_code == 403
 
 
 def test_bridge_preserves_incomplete_rollback_manual_fallback(autofill_client):

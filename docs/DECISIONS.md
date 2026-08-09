@@ -189,6 +189,16 @@ selection, application country, mapping-contract version, form fingerprint, and
 approved action IDs. Revocation or any selection change invalidates later access and
 fills.
 
+The toolbar action explicitly opens the side panel from its click callback so the
+browser grants temporary active-tab access; automatic panel opening is not treated as
+an equivalent grant. Installation identity is initialized once per worker epoch even
+under concurrent startup. Authenticated session and approved-document reads use
+`POST` because Chromium may omit Origin on extension `GET`; this transport choice
+never permits a missing or `null` Origin and does not relax Host, CORS, bearer,
+installation, protocol, capability, or CSRF checks. A transient loss of the active
+tab after the localhost permission prompt is recoverable by bounded retry or reopening
+from the toolbar without reinstalling or pairing again.
+
 ## D023 — Sensitive declarations are stored only by explicit opt-in and reconfirmed
 
 The private local SQLite profile may contain user-entered demographic, disability,

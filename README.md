@@ -46,6 +46,28 @@ Phase 5.3 company discovery remains the sole admission authority. Enter only a c
 
 Source lifecycle remains independent from the user's workflow. Jobs remain `new`, `applied`, `interview`, `offer`, or `rejected`, while their portal occurrence is separately `open` or `closed_at_source`. Durable scheduling and reconciliation-gated notifications are implemented in Phase 5.4; reviewed Greenhouse/Lever autofill and its country-aware hardening are implemented in Phase 5.5/5.5.1. Matching/ranking, additional ATS adapters, autonomous submission, and deeper follow-up workflow remain future proposals.
 
+## Product phases
+
+The complete, sourced phase history and acceptance gates are in
+[docs/ROADMAP.md](docs/ROADMAP.md). In short:
+
+| Phase | Status | Outcome |
+|---|---|---|
+| 1 | Implemented | Skeleton, configuration, SQLite, logging, and test foundation |
+| 2 | Implemented historically | ATS classification; verified Phase 5.3 discovery now owns admission |
+| 3 | Implemented | Greenhouse and Lever career-board scraping |
+| 4 | Implemented | Optional provider-dispatched résumé tailoring |
+| 5 | Implemented | Local dashboard for companies, jobs, pipeline, and scraping |
+| 5.1–5.4.1 | Implemented | Exact ingestion, authoritative lifecycle, verified discovery, durable scheduling, and notifications |
+| 5.5/5.5.1 | Implemented | Local application profile and country-aware reviewed autofill |
+| 5.6 | Proposed | Explainable fit, dealbreakers, scoring, and priority inbox |
+| 5.7 | Proposed | Application workspace, follow-ups, analytics, and reviewed job-specific documents |
+| 5.8 | Proposed | Ashby and other carefully gated source/autofill expansion |
+
+An older April prototype listed unrelated integer Phases 6–14. That unimplemented
+list is historical and superseded; it must not be confused with current decimal
+Phases 5.6–5.8.
+
 ## Quick start
 
 Requirements: Python 3.10 or 3.13, Node.js 20+, npm, and SQLite 3.
@@ -109,7 +131,7 @@ AUTOFILL_DASHBOARD_ORIGIN=http://127.0.0.1:8000
 TELEGRAM_NOTIFICATIONS_ENABLED=false
 ```
 
-Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Open the collapsed **Browser autofill** section on **Your application details**, create a five-minute pairing code, and enter it in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side.
+Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Open the collapsed **Browser autofill** section on **Your application details**, create a five-minute pairing code, focus the intended application tab, and open Jobify from its toolbar icon. Enter the code in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side. If Chromium temporarily hides the active tab after its localhost permission prompt, return to the tab and reopen Jobify from the toolbar; the saved pairing remains valid.
 
 On the retained job page, first save the profile/documents and explicitly choose that job's application country. A migrated or compatible API selection may remain null; unrelated contact fields can still preview, but every eligibility question remains unresolved. Then, on its exact Greenhouse or Lever application URL, open extension 0.5.6/protocol v2, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and choose **Fill reviewed fields**. A changed form or job selection invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
 

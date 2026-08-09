@@ -28,6 +28,7 @@ const MAX_JSON_RESPONSE = 2 * 1024 * 1024;
 const MAX_DOCUMENT_SIZE = 10 * 1024 * 1024;
 const usedFillCapabilities = new Set<string>();
 const workerEpoch = crypto.randomUUID();
+let installationIdPromise: Promise<string> | null = null;
 
 interface StoredPairing {
   origin: string;
@@ -91,7 +92,15 @@ function initializeWorkerRuntime(): void {
   void initializeTrustedStorage();
   chrome.runtime.onInstalled.addListener(() => { void initializeTrustedStorage(); });
   chrome.runtime.onStartup.addListener(() => { void initializeTrustedStorage(); });
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => undefined);
+  // Open from the explicit action callback instead of automatic panel behavior.
+  // Chromium grants activeTab for action.onClicked, which
+  // keeps ATS access temporary and scoped to the tab the user chose.
+  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false }).catch(
+    () => undefined,
+  );
+  chrome.action.onClicked.addListener((tab) => {
+    if (tab.id) void chrome.sidePanel.open({ tabId: tab.id }).catch(() => undefined);
+  });
   chrome.commands.onCommand.addListener((command) => {
     if (command !== "open-reviewed-autofill") return;
     void openSidePanelForActiveTab();
@@ -120,7 +129,10 @@ async function handleMessage(message: WorkerMessage): Promise<unknown> {
     case "GET_PAIRING_STATE":
       return pairingState();
     case "GET_SESSION":
-      return bridgeJson("/session", { method: "GET" });
+      // Chromium may omit Origin on extension GET fetches. Authenticated bridge
+      // calls remain exact-origin protected, so use POST instead of weakening
+      // the server's origin requirement.
+      return bridgeJson("/session", { method: "POST" });
     case "PAIR":
       return exchangePairing(message.origin, message.code);
     case "FORGET_PAIRING":
@@ -156,7 +168,20 @@ async function openSidePanelForActiveTab(): Promise<void> {
   if (tab?.id) await chrome.sidePanel.open({ tabId: tab.id });
 }
 
-async function installationId(): Promise<string> {
+export function installationId(): Promise<string> {
+  if (installationIdPromise === null) {
+    const pending = loadOrCreateInstallationId();
+    installationIdPromise = pending;
+    // A transient storage failure must be retryable, while every concurrent
+    // caller in this worker epoch still shares the same initialization.
+    void pending.catch(() => {
+      if (installationIdPromise === pending) installationIdPromise = null;
+    });
+  }
+  return installationIdPromise;
+}
+
+async function loadOrCreateInstallationId(): Promise<string> {
   const stored = await chrome.storage.local.get(INSTALLATION_KEY);
   const existing = stored[INSTALLATION_KEY];
   if (typeof existing === "string" && /^[0-9a-f-]{36}$/.test(existing)) return existing;
@@ -337,7 +362,9 @@ async function downloadDocument(
   return fetchWithTimeout(
     `${pairing.origin}/api/extension/v2/previews/${approval.previewId}/document/${action.documentKind}`,
     {
-      method: "GET",
+      // As with the session handshake, POST ensures Chromium includes the
+      // extension Origin without broadening the server-side trust boundary.
+      method: "POST",
       headers: authHeaders(pairing, { capability: approval.capability }),
       credentials: "omit",
       cache: "no-store",

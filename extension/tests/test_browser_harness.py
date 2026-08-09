@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 import hashlib
 from pathlib import Path
-
 import pytest
 
 from autofill.mapping import build_preview
@@ -21,8 +20,33 @@ EXTENSION_FIXTURES = ROOT / "extension" / "tests" / "fixtures"
 HARNESS = ROOT / "extension" / ".test-dist" / "browser_harness.js"
 SIDEPANEL_SOURCE = ROOT / "extension" / "src" / "sidepanel"
 SIDEPANEL_DIST = ROOT / "extension" / "dist" / "sidepanel"
+EXTENSION_DIST = ROOT / "extension" / "dist"
+BACKGROUND_DIST = EXTENSION_DIST / "background" / "service_worker.js"
 SALT = "a" * 64
 LEVER_ID = "123e4567-e89b-42d3-a456-426614174000"
+
+
+def _persistent_extension_context(runtime, profile: Path):
+    """Launch the built extension without falling back to a normal browser profile."""
+    try:
+        return runtime.chromium.launch_persistent_context(
+            str(profile),
+            channel="chromium",
+            headless=True,
+            args=[
+                f"--disable-extensions-except={EXTENSION_DIST}",
+                f"--load-extension={EXTENSION_DIST}",
+                "--disable-default-apps",
+                "--no-first-run",
+            ],
+        )
+    except playwright.Error as error:
+        message = str(error).lower()
+        if "executable doesn't exist" in message or (
+            "chromium distribution" in message and "not found" in message
+        ):
+            pytest.skip("Playwright Chromium is not installed")
+        raise
 
 
 def _field(inventory: dict, semantic_key: str) -> dict:
@@ -909,5 +933,289 @@ def test_sidepanel_keeps_undo_when_result_audit_fails():
         approval_keys = page.evaluate("globalThis.__jobifyApprovalKeys")
         assert len(approval_keys) == 3
         assert approval_keys[2] != approval_keys[0]
+        assert unexpected == []
+        browser.close()
+
+
+def test_production_mv3_session_post_keeps_pairing_across_panel_reopen(
+    tmp_path: Path,
+):
+    """Prove Chromium's extension-origin POST transport and durable local identity.
+
+    Playwright cannot attach to Chromium's browser-chrome side-panel surface.
+    This test therefore opens the shipped side-panel document as an extension
+    page, verifies the compiled worker selects POST, and performs the identical
+    authenticated fetch from that real extension origin. A unit test exercises
+    the production runtime-message handler; the controlled headed canary covers
+    the browser-chrome side-panel surface itself.
+    """
+    manifest = EXTENSION_DIST / "manifest.json"
+    assert manifest.is_file(), "Run `npm run extension:build` before browser tests"
+    assert BACKGROUND_DIST.is_file(), (
+        "Run `npm run extension:build` before browser tests"
+    )
+    worker_source = BACKGROUND_DIST.read_text(encoding="utf-8")
+    assert 'bridgeJson("/session", { method: "POST" })' in worker_source
+    assert 'bridgeJson("/session", { method: "GET" })' not in worker_source
+
+    mock_origin = "http://127.0.0.1:17656"
+    session_url = f"{mock_origin}/api/extension/v2/session"
+    installation_key = "jobify_installation_id_v1"
+    pairing_key = "jobify_pairing_v1"
+    access_token = "browser-canary-token"
+
+    with playwright.sync_playwright() as runtime:
+        context = _persistent_extension_context(
+            runtime, tmp_path / "disposable-chromium-profile",
+        )
+        try:
+            workers = context.service_workers
+            worker = workers[0] if workers else context.wait_for_event(
+                "serviceworker", timeout=10_000,
+            )
+            extension_id = worker.url.split("/")[2]
+            extension_origin = f"chrome-extension://{extension_id}"
+            panel_url = f"{extension_origin}/sidepanel/sidepanel.html"
+            session_requests: list[dict[str, object]] = []
+            unexpected_network: list[str] = []
+
+            def route_extension_network(route):
+                request = route.request
+                if request.url.startswith(f"{extension_origin}/"):
+                    route.continue_()
+                    return
+                if request.url == session_url:
+                    session_requests.append({
+                        "method": request.method,
+                        "headers": request.all_headers(),
+                    })
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=(
+                            '{"bridge_enabled":true,"profile_ready":false}'
+                        ),
+                        headers={
+                            "Access-Control-Allow-Origin": extension_origin,
+                            "Access-Control-Allow-Headers": (
+                                "authorization,content-type,x-jobify-protocol,"
+                                "x-jobify-installation"
+                            ),
+                            "Access-Control-Allow-Methods": "POST,OPTIONS",
+                            "Vary": "Origin",
+                        },
+                    )
+                    return
+                unexpected_network.append(request.url)
+                route.abort()
+
+            context.route("**/*", route_extension_network)
+
+            first_panel = context.new_page()
+            first_panel.goto(panel_url)
+            installation_id = "11111111-1111-4111-8111-111111111111"
+            pairing = {
+                "origin": mock_origin,
+                "installationId": installation_id,
+                "pairingId": "browser-canary-pairing",
+                "accessToken": access_token,
+            }
+            first_panel.evaluate(
+                """
+                ([installationKey, pairingKey, installationId, pairing]) =>
+                  chrome.storage.local.set({
+                    [installationKey]: installationId,
+                    [pairingKey]: pairing,
+                  })
+                """,
+                [installation_key, pairing_key, installation_id, pairing],
+            )
+            first_panel.close()
+
+            second_panel = context.new_page()
+            second_panel.goto(panel_url)
+            stored_after_reopen = second_panel.evaluate(
+                """
+                ([installationKey, pairingKey]) =>
+                  chrome.storage.local.get([installationKey, pairingKey])
+                """,
+                [installation_key, pairing_key],
+            )
+            assert stored_after_reopen[installation_key] == installation_id
+            assert stored_after_reopen[pairing_key] == pairing
+
+            session = second_panel.evaluate(
+                """
+                async ({ origin, pairingKey }) => {
+                  const stored = await chrome.storage.local.get(pairingKey);
+                  const pairing = stored[pairingKey];
+                  const response = await fetch(
+                    `${origin}/api/extension/v2/session`,
+                    {
+                      method: 'POST',
+                      headers: {
+                        Authorization: `Bearer ${pairing.accessToken}`,
+                        'Content-Type': 'application/json',
+                        'X-Jobify-Protocol': '2',
+                        'X-Jobify-Installation': pairing.installationId,
+                      },
+                      credentials: 'omit',
+                      cache: 'no-store',
+                      redirect: 'error',
+                      referrerPolicy: 'no-referrer',
+                    },
+                  );
+                  return { status: response.status, body: await response.json() };
+                }
+                """,
+                {"origin": mock_origin, "pairingKey": pairing_key},
+            )
+            assert session == {
+                "status": 200,
+                "body": {"bridge_enabled": True, "profile_ready": False},
+            }
+            assert len(session_requests) == 1
+            request = session_requests[0]
+            assert request["method"] == "POST"
+            headers = request["headers"]
+            assert isinstance(headers, dict)
+            assert headers["origin"] == extension_origin
+            assert headers["authorization"] == f"Bearer {access_token}"
+            assert headers["x-jobify-installation"] == installation_id
+            assert headers["x-jobify-protocol"] == "2"
+            assert unexpected_network == []
+        finally:
+            context.close()
+
+
+def test_real_chromium_sidepanel_recovers_active_tab_without_repairing():
+    """Render the built panel through a transient active-tab loss and retry."""
+    panel_script = SIDEPANEL_DIST / "sidepanel.js"
+    assert panel_script.is_file(), "Run `npm run extension:build` before tests"
+    panel_html = (SIDEPANEL_SOURCE / "sidepanel.html").read_text(
+        encoding="utf-8",
+    )
+    panel_css = (SIDEPANEL_SOURCE / "sidepanel.css").read_text(
+        encoding="utf-8",
+    )
+    panel_js = panel_script.read_text(encoding="utf-8")
+    panel_url = "http://127.0.0.1:17657/sidepanel.html"
+
+    with playwright.sync_playwright() as runtime:
+        browser = runtime.chromium.launch(headless=True)
+        page = browser.new_page()
+        unexpected: list[str] = []
+
+        def route_panel(route):
+            if route.request.url.startswith(panel_url):
+                route.fulfill(
+                    status=200,
+                    content_type="text/html",
+                    body=panel_html,
+                )
+            elif route.request.url.endswith("/sidepanel.css"):
+                route.fulfill(
+                    status=200,
+                    content_type="text/css",
+                    body=panel_css,
+                )
+            elif route.request.url.endswith("/sidepanel.js"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/javascript",
+                    body=panel_js,
+                )
+            else:
+                unexpected.append(route.request.url)
+                route.abort()
+
+        page.route("**/*", route_panel)
+        page.add_init_script(
+            """
+            (() => {
+              const success = value => ({ ok: true, value });
+              const target = {
+                platform: 'greenhouse',
+                sourceScope: 'fixture-board',
+                sourceJobId: '12345',
+                canonicalUrl:
+                  'https://job-boards.greenhouse.io/fixture-board/jobs/12345',
+              };
+              globalThis.__jobifyPairingStateCalls = 0;
+              globalThis.__jobifySessionCalls = 0;
+              globalThis.__jobifyActiveTargetCalls = 0;
+              Object.defineProperty(globalThis, 'chrome', {
+                configurable: true,
+                value: {
+                  runtime: {
+                    sendMessage: async message => {
+                      if (message.type === 'GET_PAIRING_STATE') {
+                        globalThis.__jobifyPairingStateCalls += 1;
+                        return success({
+                          paired: true,
+                          origin: 'http://127.0.0.1:8000',
+                          installationId: 'installation-1',
+                          pairingId: 'pairing-1',
+                          extensionVersion: '0.5.6',
+                        });
+                      }
+                      if (message.type === 'GET_SESSION') {
+                        globalThis.__jobifySessionCalls += 1;
+                        return success({
+                          bridge_enabled: true,
+                          profile_ready: true,
+                        });
+                      }
+                      if (message.type === 'GET_ACTIVE_TARGET') {
+                        globalThis.__jobifyActiveTargetCalls += 1;
+                        if (globalThis.__jobifyActiveTargetCalls <= 4) {
+                          return { ok: false, error: 'active_tab_unavailable' };
+                        }
+                        return success({ tabId: 42, target });
+                      }
+                      return {
+                        ok: false,
+                        error: 'unexpected_test_message',
+                      };
+                    },
+                  },
+                  permissions: {
+                    request: async () => true,
+                    remove: async () => true,
+                  },
+                },
+              });
+            })();
+            """
+        )
+        page.goto(panel_url)
+
+        retry = page.locator("#refresh-target-button")
+        retry.wait_for(state="visible")
+        assert page.locator("#preview-button").is_disabled()
+        assert "pairing is still saved" in page.locator(
+            "#target-status",
+        ).inner_text().lower()
+        assert page.locator("#pairing-card").is_hidden()
+        assert page.locator("#forget-button").is_visible()
+        assert page.evaluate(
+            "[__jobifyPairingStateCalls, __jobifySessionCalls, "
+            "__jobifyActiveTargetCalls]",
+        ) == [1, 1, 4]
+
+        retry.click()
+        page.wait_for_function(
+            "globalThis.__jobifyActiveTargetCalls === 5 && "
+            "document.querySelector('#preview-button').disabled === false"
+        )
+        assert not page.locator("#preview-button").is_disabled()
+        assert retry.is_hidden()
+        assert page.locator("#target-status").inner_text() == (
+            "Greenhouse · fixture-board · job 12345"
+        )
+        assert page.evaluate(
+            "[__jobifyPairingStateCalls, __jobifySessionCalls, "
+            "__jobifyActiveTargetCalls]",
+        ) == [1, 1, 5]
         assert unexpected == []
         browser.close()

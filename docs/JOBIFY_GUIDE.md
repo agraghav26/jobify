@@ -2,7 +2,7 @@
 
 Status: Phase 5.5.1 country-aware application profile and reviewed autofill
 Canonical for: product behavior, architecture, safety, operations, tests, and recovery
-Last updated: 2026-08-08
+Last updated: 2026-08-09
 
 ## 1. Product contract
 
@@ -379,9 +379,9 @@ requires approval of the selected actions.
 
 The extension bridge is disabled unless `AUTOFILL_BRIDGE_ENABLED=true`. Its configured origin must be one exact `http://127.0.0.1:PORT` value. Dashboard middleware rejects other Host headers, cross-origin browser writes, cross-site Fetch Metadata, and mismatched double-submit CSRF tokens; responses use no-store, frame denial, a self-only CSP, no MIME sniffing, no referrer, and a restrictive Permissions Policy. Interactive API documentation is disabled unless explicitly enabled for development.
 
-The dashboard creates a random, single-use pairing code valid for five minutes and at most five failed attempts. Exchange binds a random bearer credential to one Chromium extension origin, installation UUID, extension version, and protocol v2. SQLite stores only hashes of pairing codes and bearer tokens. Subsequent bridge calls require all of exact extension origin, bearer token, installation ID, and protocol header. Pairing can be revoked in the dashboard; the extension's **Forget pairing** also deletes its trusted-context credential and removes optional localhost permission.
+The dashboard creates a random, single-use pairing code valid for five minutes and at most five failed attempts. Exchange binds a random bearer credential to one Chromium extension origin, installation UUID, extension version, and protocol v2. SQLite stores only hashes of pairing codes and bearer tokens. Subsequent bridge calls require all of exact extension origin, bearer token, installation ID, and protocol header. Every protocol-v2 request rejects a missing, `null`, malformed, or unpaired extension Origin; Host, narrow CORS, and dashboard CSRF protections remain independent fences. Chromium can omit Origin on extension `GET` fetches, so the production session handshake and approved-document retrieval use authenticated `POST` rather than weakening the server. Retained compatibility `GET` routes pass through the same strict checks and never admit a missing Origin. Pairing can be revoked in the dashboard; the extension's **Forget pairing** also deletes its trusted-context credential and removes optional localhost permission.
 
-The Chromium 116+ Manifest V3 package declares `activeTab`, `scripting`, `storage`, and `sidePanel`, plus optional `http://127.0.0.1/*` access requested only during pairing. It has no persistent ATS host permission, page-world listener, third-party code, analytics, proxy use, or cloud call. A side-panel command acts only on the active tab. The service worker rejects messages not originating from its own extension UI and revalidates the tab's exact supported target before each operation.
+The Chromium 116+ Manifest V3 package declares `activeTab`, `scripting`, `storage`, and `sidePanel`, plus optional `http://127.0.0.1/*` access requested only during pairing. It has no persistent ATS host permission, page-world listener, third-party code, analytics, proxy use, or cloud call. Clicking the Jobify toolbar action grants temporary active-tab access and then opens the side panel; persisted automatic panel behavior is disabled because opening a panel alone is not an active-tab grant. The keyboard command remains available. A temporary `active_tab_unavailable` result after the localhost permission prompt receives bounded retries and an explicit check-again/reopen path while retaining the pairing. Fresh-install installation-ID creation is single-flight within a worker epoch and resets only after a definitive storage failure. The service worker rejects messages not originating from its own extension UI and revalidates the tab's exact supported target before each operation.
 
 ```mermaid
 flowchart TD
@@ -502,6 +502,15 @@ Controlled Phase 5.5.1 v5→v6 rollout:
 7. On one retained canary job, pin the desired profile/documents and explicitly select its application country. Create a new private-data backup after these approved changes.
 8. Build/package extension 0.5.6 twice and compare SHA-256. Manually load `extension/dist`; Jobify never installs it. Run the local Greenhouse/Lever country-and-phone fixtures before enabling the bridge.
 9. Enable only the exact loopback bridge, pair protocol v2, and repeat the local fixture canary. Keep Telegram disabled. A live employer-form preview/fill is a later deliberate user-observed action, never an automated acceptance test; the user reviews and personally submits.
+
+The 2026-08-09 production-MV3 canary completed those fixture gates with a disposable
+Chromium profile, temporary schema-v6 database/document store, and an allowlist that
+aborted every unexpected request. It verified close/reopen without re-pairing,
+Greenhouse and Lever preview/approval/fill/Undo, approved résumé retrieval,
+country-aware and unresolved mappings, zero Submit/final-button activation, and zero
+application confirmations. The temporary pairing, credential, browser profile,
+database, processes, and diagnostics were removed. This evidence permits a separate
+normal-profile bridge rollout; it is not evidence of any live employer submission.
 
 Recovery:
 

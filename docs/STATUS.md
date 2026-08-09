@@ -2,7 +2,7 @@
 
 This is the concise handoff for maintainers and coding agents. Runtime counts are not product truth because normal user activity and scrapes change them.
 
-Last reviewed: 2026-08-08.
+Last reviewed: 2026-08-09.
 
 ## Working now — Phase 5.5.1
 
@@ -15,6 +15,7 @@ Last reviewed: 2026-08-08.
 - Residence country, phone country, and work eligibility are separate approved facts. Authorization and sponsorship are stored by ISO country; older country-less booleans remain visible for explicit cleanup but are ignored by autofill. The dashboard requires an application country when saving a new job selection; compatible API/history rows may remain null, which leaves eligibility unresolved without blocking unrelated mappings. Changing a saved application country stales any prepared preview.
 - The reviewed-autofill bridge is disabled by default and its normal setup controls sit under collapsed **Browser autofill**; environment-variable instructions are kept out of the everyday profile view. When explicitly enabled, protocol v2 requires exact loopback Host/origin controls, CSRF protection for dashboard writes, protocol and installation headers, an exact paired Chromium origin, hashed credentials, and short-lived fill capabilities.
 - Chromium extension 0.5.6 uses active-tab access and optional localhost permission, supports known Greenhouse and Lever forms, and has no persistent ATS host permission or third-party network dependency.
+- Phase 5.5.1 rollout hardening uses authenticated `POST` for session and approved-document reads so Chromium supplies the exact extension Origin; missing, null, malformed, or differently paired origins remain rejected. A toolbar action explicitly grants temporary active-tab access before opening the side panel, transient post-permission tab loss has bounded retry/reopen recovery without re-pairing, and fresh installation-ID creation is single-flight.
 - Every fill begins with a non-mutating preview. Server and extension independently fail closed for unknown, ambiguous, sensitive, prohibited, stale, or unsupported fields; sensitive actions require per-form reconfirmation.
 - Preview and plan fingerprints bind the target, form state, profile revision, explicit application country, mapping-contract version, selected documents, and actions. A stale form is rolled back before Jobify reports it safe; any incomplete rollback is instead shown as a prominent manual-fallback warning naming the possibly changed fields. Dynamic sections use a separate guarded add-and-repreview pass.
 - Combined phone inputs use the saved E.164 value. Split controls require a saved phone country plus one exact compatible visible calling-code option; ambiguity, a differently named shared-code country, or a missing region leaves both split values unresolved.
@@ -59,10 +60,16 @@ Last reviewed: 2026-08-08.
 
 ## Recommended next batch
 
-1. Review the simplified **Your application details** page against the saved profile and managed documents; create a new verified private-data backup after any further saved revision.
-2. Explicitly select the application country on one retained canary job, then manually load/pair the extension and run one user-observed local Greenhouse and Lever fixture/canary while Telegram stays disabled.
-3. After the fixture canary, decide separately whether to use reviewed fill on a live employer form. The extension preview remains mandatory, the user must inspect every action and personally submit, and automated tests never contact or submit to a live ATS.
-4. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, broad résumé-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
+The controlled local rollout sequence is to publish the verified hardening, create a
+current private-data backup, restart with Telegram disabled and only the exact
+loopback bridge enabled, then load/reload and pair extension 0.5.6 without opening an
+employer form. The disposable production-MV3 Greenhouse/Lever fixture canary is
+already complete.
+
+After that rollout:
+
+1. Decide separately when to use reviewed fill on a live employer form. Preview remains mandatory, the user must inspect every action and personally submit, and automated tests never contact or submit to a live ATS.
+2. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, broad résumé-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
 
 The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
 [MARKET_RESEARCH.md](MARKET_RESEARCH.md).
@@ -77,4 +84,6 @@ The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). Th
 
 ## Last verification
 
-On 2026-08-08, `make check` passed and all 493 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, backup directories, document stores, resource-constrained résumé-parser subprocesses, generated DOCX/PDF bytes, local HTML fixtures, and mocked transports. Dependency validation reported no broken requirements, all 14 Mermaid diagrams validated, and two consecutive Tailwind builds were byte-identical (CSS SHA-256 `69a8429e27a51acb39ebc75c1320fc125bce1addd898069ddb4495cbfe506cd7`). `npm run extension:check` passed all 47 TypeScript/security tests, typechecked protocol v2, and built extension 0.5.6. Two deterministic packages were byte-identical (ZIP SHA-256 `10ad5d8f28c7bf6ea42978e80506fbf4da127a29c231193866d629bdfa31d81f`). Automated tests did not use the active database or contact live ATS endpoints; the schedule configuration, running dashboard/workers, browser installation, extension bridge, and Telegram configuration were not changed. Runtime counts are deliberately not frozen in documentation.
+On 2026-08-09, `make check` passed and all 496 Python/API/Uvicorn/Chromium tests passed against isolated temporary databases, backup directories, document stores, resource-constrained résumé-parser subprocesses, generated DOCX/PDF bytes, local HTML fixtures, and mocked transports. All 14 Mermaid diagrams validated, and two consecutive asset builds were byte-identical (CSS SHA-256 `44a45a9a2f75fb8a0be1f0cdb3bf37f82b8a68881d374312c83009f14d3c3044`; HTMX SHA-256 `e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447`). `npm run extension:check` passed all 52 TypeScript/security tests, typechecked protocol v2, and built extension 0.5.6. Two deterministic packages were byte-identical (ZIP SHA-256 `1148aa1b5e71fd620ee1176a99f17cab18aa107da29488e21e58de217ec08f68`).
+
+The production MV3 canary used a disposable Chromium profile, temporary schema-v6 database/document store, and locally intercepted Greenhouse and Lever fixtures. It verified authenticated session POST with exact extension Origin, close/reopen without re-pairing, preview/approval/fill/Undo, country-aware and unresolved fields, zero Submit/final-button clicks, zero application confirmations, and zero unexpected network requests. Every temporary pairing, credential, browser profile, database, process, and diagnostic file was removed. The active database, saved profile/documents, scheduler, normal browser profile, bridge configuration, and Telegram configuration were not development fixtures or mutated by the canary. Runtime counts are deliberately not frozen in documentation.

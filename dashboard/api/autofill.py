@@ -236,7 +236,7 @@ def pair_extension(
         raise _http_error(exc) from exc
 
 
-@router.get("/api/extension/v2/session")
+@router.post("/api/extension/v2/session")
 def extension_session(
     request: Request,
     authorization: str | None = Header(None),
@@ -251,6 +251,21 @@ def extension_session(
         "profile_ready": active is not None,
         "protocol_version": 2,
     }
+
+
+@router.get("/api/extension/v2/session")
+def extension_session_legacy_get(
+    request: Request,
+    authorization: str | None = Header(None),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Retain the original strict probe for non-Chromium compatibility.
+
+    Chromium extension fetches can omit ``Origin`` on GET requests, so the
+    extension uses the POST route above.  This legacy route deliberately goes
+    through the identical authentication and exact-origin checks.
+    """
+    return extension_session(request, authorization, conn)
 
 
 @router.post("/api/extension/v2/previews", status_code=201)
@@ -304,7 +319,7 @@ def approve_preview(
         raise _http_error(exc) from exc
 
 
-@router.get("/api/extension/v2/previews/{preview_id}/document/{kind}")
+@router.post("/api/extension/v2/previews/{preview_id}/document/{kind}")
 def preview_document(
     request: Request,
     preview_id: str = Path(min_length=1, max_length=100),
@@ -335,6 +350,26 @@ def preview_document(
             "X-Content-SHA256": metadata["sha256"],
             "Cache-Control": "no-store",
         },
+    )
+
+
+@router.get("/api/extension/v2/previews/{preview_id}/document/{kind}")
+def preview_document_legacy_get(
+    request: Request,
+    preview_id: str = Path(min_length=1, max_length=100),
+    kind: Literal["resume", "cover_letter"] = Path(),
+    x_jobify_capability: str | None = Header(None),
+    authorization: str | None = Header(None),
+    conn: sqlite3.Connection = Depends(get_db),
+):
+    """Retain strict GET compatibility while Chromium uses POST."""
+    return preview_document(
+        request,
+        preview_id,
+        kind,
+        x_jobify_capability,
+        authorization,
+        conn,
     )
 
 
