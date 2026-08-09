@@ -1,8 +1,7 @@
 (function () {
   "use strict";
 
-  var pendingRevision = null;
-  var profileReviewGeneration = 0;
+  var profileValidationGeneration = 0;
   var activeProfileValidation = null;
   var profileSaveInFlight = false;
   var initialRevision = null;
@@ -240,94 +239,18 @@
     };
   }
 
-  function flattened(value, prefix, result) {
-    if (Array.isArray(value)) {
-      result[prefix] = JSON.stringify(value);
-      return result;
-    }
-    if (value && typeof value === "object") {
-      Object.keys(value).sort().forEach(function (key) {
-        flattened(value[key], prefix ? prefix + "." + key : key, result);
-      });
-      return result;
-    }
-    result[prefix] = JSON.stringify(value);
-    return result;
-  }
-
-  function revisionChanges(before, after) {
-    var oldValues = flattened(before || {}, "", {});
-    var newValues = flattened(after || {}, "", {});
-    return Array.from(new Set(Object.keys(oldValues).concat(Object.keys(newValues))))
-      .sort()
-      .filter(function (path) { return oldValues[path] !== newValues[path]; })
-      .map(function (path) {
-        var beforeEmpty = !(path in oldValues) || ["\"\"", "null", "[]", "{}"]
-          .includes(oldValues[path]);
-        var afterEmpty = !(path in newValues) || ["\"\"", "null", "[]", "{}"]
-          .includes(newValues[path]);
-        return {
-          action: beforeEmpty && !afterEmpty ? "added" :
-            !beforeEmpty && afterEmpty ? "removed" : "updated",
-          label: humanReviewPath(path)
-        };
-      });
-  }
-
-  function humanReviewPath(path) {
-    var labels = {
-      "facts.identity.first_name": "First name",
-      "facts.identity.middle_name": "Middle name",
-      "facts.identity.last_name": "Last name",
-      "facts.identity.preferred_name": "Preferred name",
-      "facts.contact.email": "Email",
-      "facts.contact.phone": "Phone number",
-      "facts.contact.phone_country": "Phone country/region",
-      "facts.contact.address_line1": "Address line 1",
-      "facts.contact.address_line2": "Address line 2",
-      "facts.contact.city": "City",
-      "facts.contact.region": "State or region",
-      "facts.contact.postal_code": "Postal code",
-      "facts.contact.country": "Country/region of residence",
-      "facts.links.linkedin": "LinkedIn",
-      "facts.links.github": "GitHub",
-      "facts.links.portfolio": "Portfolio",
-      "facts.links.other": "Other public links",
-      "facts.eligibility.countries": "Country-specific work eligibility",
-      "facts.eligibility.work_authorized": "Older unscoped work authorization",
-      "facts.eligibility.sponsorship_required": "Older unscoped sponsorship requirement",
-      "facts.eligibility.relocation": "Relocation preference",
-      "facts.eligibility.travel": "Travel preference",
-      "facts.availability.available_from": "Available-from date",
-      "facts.availability.notice_period": "Notice period",
-      "facts.compensation.currency": "Compensation currency",
-      "facts.compensation.period": "Compensation period",
-      "facts.compensation.minimum": "Minimum compensation",
-      "facts.compensation.maximum": "Maximum compensation",
-      "facts.employment": "Work history",
-      "facts.education": "Education",
-      "facts.skills": "Skills",
-      "facts.certifications": "Certifications",
-      "facts.screening_answers": "Reusable screening answers",
-      "sensitive_facts.answers": "Sensitive declarations",
-      "document_defaults.resume": "Default résumé",
-      "document_defaults.cover_letter": "Default cover letter"
-    };
-    if (labels[path]) { return labels[path]; }
-    var fallback = path.split(".").pop().replaceAll("_", " ");
-    return fallback.charAt(0).toLocaleUpperCase() + fallback.slice(1);
-  }
-
   function renderEditorState() {
     var indicator = document.getElementById("profile-dirty-indicator");
-    if (!indicator) { return; }
-    var unsaved = formIsDirty || Boolean(pendingRevision);
-    indicator.dataset.dirty = unsaved ? "true" : "false";
-    if (pendingRevision) {
-      indicator.textContent = "Review ready — choose Approve & save profile";
-    } else {
+    if (indicator) {
+      indicator.dataset.dirty = formIsDirty ? "true" : "false";
       indicator.textContent = formIsDirty ? "Unsaved profile changes" : "No unsaved changes";
     }
+    var form = document.getElementById("application-profile-form");
+    if (!form) { return; }
+    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
+      button.disabled = !formIsDirty ||
+        activeProfileValidation !== null || profileSaveInFlight;
+    });
   }
 
   function refreshDirtyState(form) {
@@ -341,7 +264,7 @@
     renderEditorState();
   }
 
-  function setReviewValidationBusy(form, generation) {
+  function setProfileValidationBusy(form, generation) {
     activeProfileValidation = generation;
     form.setAttribute("aria-busy", "true");
     form.querySelectorAll('button[type="submit"]').forEach(function (button) {
@@ -349,24 +272,21 @@
     });
   }
 
-  function finishReviewValidation(form, generation) {
+  function finishProfileValidation(form, generation) {
     if (activeProfileValidation !== generation) { return; }
     activeProfileValidation = null;
     form.removeAttribute("aria-busy");
-    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
-      button.disabled = false;
-    });
+    renderEditorState();
   }
 
-  function supersedeReviewValidation() {
+  function supersedeProfileValidation() {
+    profileValidationGeneration += 1;
     if (activeProfileValidation === null) { return; }
     activeProfileValidation = null;
     var form = document.getElementById("application-profile-form");
     if (!form) { return; }
     form.removeAttribute("aria-busy");
-    form.querySelectorAll('button[type="submit"]').forEach(function (button) {
-      button.disabled = false;
-    });
+    renderEditorState();
   }
 
   function setProfileSaving(saving) {
@@ -387,18 +307,9 @@
     }
   }
 
-  function hidePendingReview(message) {
+  function invalidateProfileValidation() {
     if (profileSaveInFlight) { return; }
-    profileReviewGeneration += 1;
-    supersedeReviewValidation();
-    if (!pendingRevision) { return; }
-    pendingRevision = null;
-    var review = document.getElementById("profile-review");
-    var confirm = document.getElementById("profile-confirm-save");
-    if (review) { review.classList.add("hidden"); }
-    if (confirm) { confirm.disabled = true; }
-    if (message) { feedback(message, "info"); }
-    renderEditorState();
+    supersedeProfileValidation();
   }
 
   function syncEmploymentCurrent(item) {
@@ -470,9 +381,9 @@
   }
 
   function confirmDiscardedDraft(action) {
-    if (!formIsDirty && !pendingRevision) { return true; }
+    if (!formIsDirty) { return true; }
     return window.confirm(
-      "You have unsaved application-profile changes. " + action +
+      "You have unsaved profile changes. " + action +
       " reloads this page and discards that draft. Continue?"
     );
   }
@@ -520,13 +431,13 @@
       headers: {"Accept": "text/html"}
     });
     if (!response.ok) {
-      throw new Error("The document changed, but the document panel could not be refreshed.");
+      throw new Error("The file changed, but the file list could not be reloaded.");
     }
     var parsed = new DOMParser().parseFromString(await response.text(), "text/html");
     var currentList = document.getElementById("application-document-list");
     var incomingList = parsed.getElementById("application-document-list");
     if (!currentList || !incomingList) {
-      throw new Error("The document changed, but the document panel could not be refreshed.");
+      throw new Error("The file changed, but the file list could not be reloaded.");
     }
     replaceChildrenFrom(currentList, incomingList);
     var defaultCleared = false;
@@ -537,10 +448,10 @@
     );
     bindDocumentListControls(currentList, form);
     if (defaultCleared) {
-      hidePendingReview();
+      invalidateProfileValidation();
       refreshDirtyState(form);
       feedback(
-        "A document used by this draft is no longer available. Review the updated profile again.",
+        "A document used by this draft is no longer available. Save the updated profile when ready.",
         "info"
       );
     }
@@ -567,7 +478,7 @@
     if (recovery) { recovery.classList.remove("hidden"); }
     if (retry) { retry.disabled = false; }
     feedback(
-      message + " The completed change will not be submitted again. Use Retry document panel refresh.",
+      message + " The completed change will not be submitted again. Use Try loading the file list again below.",
       "error"
     );
   }
@@ -581,48 +492,10 @@
     } catch (_error) {
       showDocumentRefreshRecovery(
         form,
-        "The document change was saved once, but the page could not load the updated document panel.",
+        "The file change was saved once, but the page could not reload the file list.",
         onSuccess
       );
     }
-  }
-
-  function showReview(payload, validated) {
-    pendingRevision = {
-      facts: validated.normalized_facts || validated.facts || payload.facts,
-      sensitive_facts: validated.normalized_sensitive_facts ||
-        validated.sensitive_facts || payload.sensitive_facts,
-      document_defaults: payload.document_defaults
-    };
-    var review = document.getElementById("profile-review");
-    var preview = document.getElementById("profile-review-json");
-    var summary = document.getElementById("profile-review-summary");
-    var confirm = document.getElementById("profile-confirm-save");
-    if (!review || !preview || !summary || !confirm) { return; }
-    review.classList.remove("hidden");
-    preview.textContent = JSON.stringify(pendingRevision, null, 2);
-    var changed = revisionChanges(initialRevision, pendingRevision);
-    summary.replaceChildren();
-    var introduction = document.createElement("p");
-    introduction.textContent = changed.length ?
-      changed.length + " profile change" + (changed.length === 1 ? " is" : "s are") +
-        " ready to save:" :
-      "No profile values changed. Saving would create another approved version.";
-    summary.appendChild(introduction);
-    if (changed.length) {
-      var list = document.createElement("ul");
-      list.className = "mt-2 list-disc pl-5";
-      changed.forEach(function (change) {
-        var item = document.createElement("li");
-        item.textContent = change.label + " will be " + change.action + ".";
-        list.appendChild(item);
-      });
-      summary.appendChild(list);
-    }
-    confirm.disabled = false;
-    renderEditorState();
-    review.scrollIntoView({behavior: "smooth", block: "start"});
-    review.focus({preventScroll: true});
   }
 
   function normalizedSuggestionText(value) {
@@ -716,7 +589,7 @@
       );
       return duplicate ?
         {available: false, reason: "Matching entry already exists"} :
-        {available: true, reason: "New reviewed entry"};
+        {available: true, reason: "New entry"};
     }
     return {available: false, reason: "This field is intentionally not importable"};
   }
@@ -916,7 +789,7 @@
       details.push(safeReason(warning));
     });
     detail.textContent = details.length ? details.join(" · ") : applied ?
-      "Nothing is saved until you choose Review changes and then Approve & save profile." :
+      "Nothing is saved until you choose Save profile." :
       "Your current profile draft was not changed.";
     undo.disabled = !resumeAutofillBatch || !resumeAutofillBatch.mutations.length;
     panel.classList.remove("hidden");
@@ -967,9 +840,7 @@
     // at least one safe value to apply. A failed or no-op read must not erase
     // the provenance and undo boundary of the last successful fill.
     var generation = ++resumeAutofillGeneration;
-    hidePendingReview(
-      "Résumé extraction started. Review the current draft again after it finishes."
-    );
+    invalidateProfileValidation();
     return generation;
   }
 
@@ -1023,9 +894,7 @@
     }
     if (applied) {
       resumeAutofillBatch = batch;
-      hidePendingReview(
-        "Résumé values changed the form. Review the updated draft before saving."
-      );
+      invalidateProfileValidation();
       refreshDirtyState(form);
     }
     var appliedGroups = new Set(batch.mutations.map(function (mutation) {
@@ -1090,7 +959,7 @@
     clearResumeDraftMarks();
     resumeAutofillBatch = null;
     hideResumeAutofillSummary();
-    hidePendingReview();
+    invalidateProfileValidation();
     refreshDirtyState(form);
     var preserved = preservedElements.size;
     feedback(
@@ -1164,7 +1033,7 @@
           await api("/api/application-documents/" + encodeURIComponent(button.dataset.archiveDocument) + "/archive", {method: "POST"});
           await refreshAfterDocumentMutation(
             form,
-            "Document archived. Your unsaved profile and review are unchanged."
+            "File archived. Your unsaved profile draft is unchanged."
           );
         } catch (error) {
           button.disabled = false;
@@ -1226,7 +1095,7 @@
           if (name === "eligibility_countries") {
             syncEligibilityRowLabels(form);
           }
-          hidePendingReview("The form changed after review. Review the updated values again before saving.");
+          invalidateProfileValidation();
           refreshDirtyState(form);
           var first = list.lastElementChild.querySelector("input, select, textarea");
           if (first) { first.focus(); }
@@ -1246,7 +1115,7 @@
           if (repeatName === "eligibility_countries") {
             syncEligibilityRowLabels(form);
           }
-          hidePendingReview("The form changed after review. Review the updated values again before saving.");
+          invalidateProfileValidation();
           refreshDirtyState(form);
           var focusItem = nextItem || previousItem;
           var focusTarget = focusItem ?
@@ -1265,7 +1134,7 @@
         if (event.target.matches('[data-field="current"]')) {
           syncEmploymentCurrent(event.target.closest("[data-repeat-item]"));
         }
-        hidePendingReview("The form changed after review. Review the updated values again before saving.");
+        invalidateProfileValidation();
         refreshDirtyState(form);
       };
       form.addEventListener("input", onFormChange);
@@ -1279,20 +1148,20 @@
         resumeAutofillBatch = null;
         hideResumeAutofillSummary();
         clearResumeDraftMarks();
-        hidePendingReview();
+        invalidateProfileValidation();
         window.setTimeout(function () {
           restoreInitialRepeatSections(form);
           syncAllEmploymentCurrent(form);
           syncEligibilityRowLabels(form);
           refreshDirtyState(form);
-          feedback("Unsaved profile changes were reset to the loaded revision.", "info");
+          feedback("Unsaved profile changes were reset to the saved version.", "info");
         }, 0);
       });
       form.addEventListener("submit", async function (event) {
         event.preventDefault();
-        if (profileSaveInFlight || activeProfileValidation !== null) { return; }
-        var validationGeneration = ++profileReviewGeneration;
-        setReviewValidationBusy(form, validationGeneration);
+        if (!formIsDirty || profileSaveInFlight || activeProfileValidation !== null) { return; }
+        var validationGeneration = ++profileValidationGeneration;
+        setProfileValidationBusy(form, validationGeneration);
         try {
           var payload = payloadFrom(form);
           var submittedDraft = JSON.stringify(payload);
@@ -1310,81 +1179,53 @@
           } catch (_error) {
             currentDraft = null;
           }
-          if (validationGeneration !== profileReviewGeneration) {
-            if (!pendingRevision) {
-              feedback(
-                currentDraft !== submittedDraft ?
-                  "The profile changed while validation was running. Review the current draft again." :
-                  "Another profile or résumé action superseded this validation. Review the current draft again.",
-                "info"
-              );
-            }
-            return;
-          }
-          if (currentDraft !== submittedDraft) {
-            hidePendingReview();
+          if (validationGeneration !== profileValidationGeneration) {
             feedback(
-              "The profile changed while validation was running. Review the current draft again.",
+              currentDraft !== submittedDraft ?
+                "The profile changed while validation was running. Choose Save profile again." :
+                "Another profile or résumé action superseded this save. Choose Save profile again.",
               "info"
             );
             return;
           }
-          showReview(payload, validated);
-          feedback("Your profile changes are ready to review.", "info");
-        } catch (error) {
-          if (validationGeneration !== profileReviewGeneration) { return; }
-          feedback(error.message, "error", true);
-        } finally {
-          finishReviewValidation(form, validationGeneration);
-        }
-      });
-    }
-
-    var confirm = document.getElementById("profile-confirm-save");
-    if (confirm) {
-      confirm.addEventListener("click", async function () {
-        if (!pendingRevision || profileSaveInFlight) { return; }
-        var reviewedRevision = pendingRevision;
-        confirm.disabled = true;
-        setProfileSaving(true);
-        feedback("Saving the approved profile…", "info", true, true);
-        try {
+          if (currentDraft !== submittedDraft) {
+            invalidateProfileValidation();
+            feedback(
+              "The profile changed while validation was running. Choose Save profile again.",
+              "info"
+            );
+            return;
+          }
+          var revision = {
+            facts: validated.normalized_facts || validated.facts || payload.facts,
+            sensitive_facts: validated.normalized_sensitive_facts ||
+              validated.sensitive_facts || payload.sensitive_facts,
+            document_defaults: payload.document_defaults,
+            expected_state_revision: Number(form.dataset.stateRevision || "0")
+          };
+          setProfileSaving(true);
+          feedback("Saving profile…", "info", true, true);
           await api("/api/application-profile/revisions", {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify(Object.assign({}, reviewedRevision, {
-              expected_state_revision: Number(form.dataset.stateRevision || "0")
-            }))
+            body: JSON.stringify(revision)
           });
           formIsDirty = false;
-          pendingRevision = null;
           renderEditorState();
           window.location.reload();
         } catch (error) {
+          if (validationGeneration !== profileValidationGeneration) { return; }
           setProfileSaving(false);
-          confirm.disabled = !pendingRevision;
-          feedback(error.message, "error");
-          var review = document.getElementById("profile-review");
-          if (review) {
-            review.scrollIntoView({block: "start"});
-            review.focus({preventScroll: true});
-          }
+          feedback(error.message, "error", true);
+        } finally {
+          finishProfileValidation(form, validationGeneration);
         }
-      });
-    }
-
-    var cancel = document.getElementById("profile-cancel-review");
-    if (cancel) {
-      cancel.addEventListener("click", function () {
-        if (profileSaveInFlight) { return; }
-        hidePendingReview();
-        form.querySelector("input, select, textarea").focus();
       });
     }
 
     document.querySelectorAll(".profile-activate").forEach(function (button) {
       button.addEventListener("click", async function () {
-        if (!confirmDiscardedDraft("Activating another revision")) { return; }
+        if (!confirmDiscardedDraft("Restoring another saved version")) { return; }
         button.disabled = true;
         try {
           await api("/api/application-profile/revisions/" + encodeURIComponent(button.dataset.revisionId) + "/activate", {
@@ -1393,7 +1234,6 @@
             body: JSON.stringify({expected_state_revision: Number(form.dataset.stateRevision || "0")})
           });
           formIsDirty = false;
-          pendingRevision = null;
           renderEditorState();
           window.location.reload();
         } catch (error) {
@@ -1405,6 +1245,20 @@
 
     var documentForm = document.getElementById("document-import-form");
     if (documentForm) {
+      var syncDocumentUploadLabel = function () {
+        var uploadButton = documentForm.querySelector("button[type=submit]");
+        if (!uploadButton) { return; }
+        uploadButton.textContent = text(documentForm, "kind") === "cover_letter" ?
+          "Upload cover letter" : "Upload résumé";
+      };
+      var documentKind = documentForm.elements.namedItem("kind");
+      if (documentKind) {
+        documentKind.addEventListener("change", syncDocumentUploadLabel);
+      }
+      documentForm.addEventListener("reset", function () {
+        window.setTimeout(syncDocumentUploadLabel, 0);
+      });
+      syncDocumentUploadLabel();
       documentForm.addEventListener("submit", async function (event) {
         event.preventDefault();
         var submit = documentForm.querySelector("button[type=submit]");
@@ -1436,7 +1290,7 @@
         } catch (error) {
           showDocumentRefreshRecovery(
             form,
-            "The document container was saved once, but its file import did not finish cleanly. Refresh the panel and use Add a new immutable version if needed.",
+            "The file entry was saved once, but its upload did not finish cleanly. Reload the file list and use Upload update if needed.",
             function () {
               documentForm.reset();
               submit.disabled = false;
@@ -1499,14 +1353,14 @@
           hideDocumentRefreshRecovery();
           if (!result.defaultCleared) {
             feedback(
-              "Document panel refreshed. The earlier document change was not submitted again.",
+              "File list reloaded. The earlier file change was not submitted again.",
               "info"
             );
           }
         } catch (_error) {
           documentRefreshRetry.disabled = false;
           feedback(
-            "The saved document change is unchanged, but the panel still could not refresh. Retry only the panel refresh.",
+            "The saved file change is unchanged, but the file list still could not reload. Try loading the file list again.",
             "error"
           );
         }
@@ -1531,12 +1385,11 @@
 
     document.querySelectorAll("[data-revoke-pairing]").forEach(function (button) {
       button.addEventListener("click", async function () {
-        if (!confirmDiscardedDraft("Revoking this extension pairing")) { return; }
+        if (!confirmDiscardedDraft("Disconnecting this browser")) { return; }
         button.disabled = true;
         try {
           await api("/api/autofill/pairings/" + encodeURIComponent(button.dataset.revokePairing) + "/revoke", {method: "POST"});
           formIsDirty = false;
-          pendingRevision = null;
           renderEditorState();
           window.location.reload();
         } catch (error) {
@@ -1547,7 +1400,7 @@
     });
 
     window.addEventListener("beforeunload", function (event) {
-      if (!formIsDirty && !pendingRevision) { return; }
+      if (!formIsDirty) { return; }
       event.preventDefault();
       event.returnValue = "";
     });

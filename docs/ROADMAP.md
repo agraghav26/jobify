@@ -50,11 +50,11 @@ The remaining important gaps are matching/ranking, a structured preference profi
 job-specific generated material, deeper follow-up workflow, and broader source
 coverage.
 
-## Implemented Phase 5.5/5.5.1 — Unified Application Profile and Reviewed Autofill
+## Implemented Phase 5.5/5.5.1 — Your application details and reviewed autofill
 
-Product boundary approved: 2026-08-02. Implemented: 2026-08-06. The user gets
-application forms filled from saved details, with mandatory preview/review and a
-user-controlled final Submit click.
+Product boundary approved: 2026-08-02. Implemented: 2026-08-06. Profile-editor UX
+refined: 2026-08-08. The user gets application forms filled from saved details, with
+mandatory employer-form preview/review and a user-controlled final Submit click.
 
 ### Outcome
 
@@ -68,12 +68,13 @@ an answer.
 
 ### User flow
 
-1. The user creates and reviews a versioned application profile in Jobify.
+1. The user edits **Your application details** and clicks **Save profile**; that one
+   click validates and explicitly approves a new immutable revision.
 2. On a retained job, the user pins the profile/documents and explicitly selects its
    application country.
 3. The user installs and explicitly pairs the local Jobify browser extension.
-4. From the supported application page, the user selects **Preview
-   autofill**.
+4. From the supported application page, the user must select **Preview autofill**;
+   saving the profile never bypasses this employer-form preview.
 5. Jobify maps visible fields to exact saved values and shows `ready`, `review`,
    `missing`, `sensitive`, and `unsupported` results without changing the page.
 6. The user approves **Fill reviewed fields**.
@@ -95,13 +96,17 @@ Store reusable, user-entered facts separately from scraped source data:
   and compensation preferences;
 - employment and education history;
 - skills and certifications;
-- reusable factual screening answers;
+- exact factual **Saved answers for employer questions (optional)**;
 - resume/document variants plus an explicit per-job application-country selection.
 
 Voluntary demographic, disability, veteran, criminal-history, salary-history, and
 other sensitive/legal answers are never inferred. They remain blank by default and
 may be stored only through a separate explicit opt-in with clear review at use time.
-Profile revisions are retained so the exact version used for a fill can be audited.
+The editor labels them **Sensitive answers (optional)** under collapsed **Advanced**;
+the friendlier wording does not change per-form reconfirmation.
+Profile revisions are retained so the exact version used for a fill can be audited;
+the normal UI keeps them under collapsed **Previous versions** and offers deliberate
+**Restore this version** without displaying hashes or contract identifiers.
 
 #### 2. Narrow local extension bridge
 
@@ -223,6 +228,10 @@ Phase 5.5/5.5.1 was implemented against these gates:
 6. **Country-aware hardening:** schema-v6 provenance, protocol-v2 fingerprinting,
    explicit country-scoped profile/job selection, exact eligibility fences, safe
    combined/split-phone mapping, and Greenhouse/Lever regression fixtures.
+7. **Profile-editor simplification:** one server-validated **Save profile** approval,
+   a collapsed previous-version restore path, plain-language optional/advanced
+   sections, and collapsed browser-autofill setup without changing extension preview
+   or sensitive-answer gates.
 
 These are engineering batches inside one phase. They do not require the user to
 manually edit the database or operate a queue.

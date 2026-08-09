@@ -8,23 +8,20 @@
 {% set compensation = facts.get('compensation', {}) %}
 <form id="application-profile-form" class="bg-white rounded-lg shadow-sm border p-6"
       data-state-revision="{{ profile_state.revision or 0 }}">
-    <div class="flex items-start justify-between gap-3 mb-3">
-        <div>
-            <h2 class="text-lg font-semibold text-gray-900">Approved facts</h2>
-            <p class="text-sm text-gray-500 mt-1">Saving creates a new immutable revision. Empty values stay unknown.</p>
-        </div>
-        <span class="text-xs text-gray-500 whitespace-nowrap">Contract v1</span>
+    <div class="mb-3">
+        <h2 class="text-lg font-semibold text-gray-900">Your details</h2>
+        <p class="text-sm text-gray-500 mt-1">Add only what you want to reuse on job applications. Blank fields stay blank.</p>
     </div>
-    <div class="profile-save-bar mb-5" aria-label="Application profile save controls">
+    <div class="profile-save-bar profile-save-bar-sticky mb-5" aria-label="Profile save controls">
         <div>
             <span id="profile-dirty-indicator" class="profile-dirty-indicator" role="status" aria-live="polite">No unsaved changes</span>
-            <p class="text-xs text-gray-500 mt-1">Review opens an exact preview. Nothing is saved until you approve it.</p>
+            <p class="text-xs text-gray-500 mt-1">Your changes stay on this page until you save them.</p>
         </div>
-        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Review changes</button>
+        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark disabled:opacity-50">Save profile</button>
     </div>
 
     <fieldset class="profile-fieldset">
-        <legend>Identity</legend>
+        <legend>Personal details</legend>
         <div class="profile-grid">
             <label>First name<input name="identity.first_name" value="{{ identity.get('first_name', '') }}" autocomplete="given-name"></label>
             <label>Middle name<input name="identity.middle_name" value="{{ identity.get('middle_name', '') }}" autocomplete="additional-name"></label>
@@ -34,7 +31,7 @@
     </fieldset>
 
     <fieldset class="profile-fieldset">
-        <legend>Contact</legend>
+        <legend>Contact and address</legend>
         <p class="profile-help">Choose countries explicitly. Keep the phone number in international format, beginning with <code>+</code> and its calling code.</p>
         <div class="profile-grid">
             <label>Email<input name="contact.email" type="email" value="{{ contact.get('email', '') }}" autocomplete="email"></label>
@@ -69,39 +66,40 @@
     </fieldset>
 
     <fieldset class="profile-fieldset">
-        <legend>Public links</legend>
+        <legend>Links and skills</legend>
         <div class="profile-grid">
             <label>LinkedIn<input name="links.linkedin" type="url" value="{{ links.get('linkedin', '') }}" placeholder="https://linkedin.com/in/…"></label>
             <label>GitHub<input name="links.github" type="url" value="{{ links.get('github', '') }}" placeholder="https://github.com/…"></label>
             <label class="sm:col-span-2">Portfolio<input name="links.portfolio" type="url" value="{{ links.get('portfolio', '') }}" placeholder="https://…"></label>
-            <label class="sm:col-span-2">Other named HTTPS links (one per line, <code>Label | URL</code>)<textarea name="links.other" rows="3">{% for link in links.get('other', []) %}{{ link.label }} | {{ link.url }}{% if not loop.last %}
-{% endif %}{% endfor %}</textarea></label>
         </div>
+        <label class="profile-json-label">Skills (one per line)
+            <textarea name="skills" rows="4">{{ facts.get('skills', []) | join('\n') }}</textarea>
+        </label>
     </fieldset>
 
     <fieldset class="profile-fieldset">
-        <legend>Work eligibility and preferences</legend>
-        <p class="profile-help">Work authorization and sponsorship are different for each country. Save only facts you know; unspecified answers stay unresolved during autofill.</p>
+        <legend>Work eligibility</legend>
+        <p class="profile-help">Work authorization and sponsorship are different for each country. If you do not know an answer, leave it unspecified and complete that employer question yourself.</p>
 
         {% set has_legacy_work_authorized = eligibility.get('work_authorized') is sameas true or eligibility.get('work_authorized') is sameas false %}
         {% set has_legacy_sponsorship = eligibility.get('sponsorship_required') is sameas true or eligibility.get('sponsorship_required') is sameas false %}
         {% if has_legacy_work_authorized or has_legacy_sponsorship %}
         <aside id="legacy-eligibility-warning" class="mb-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-950" role="note" aria-labelledby="legacy-eligibility-title">
-            <h3 id="legacy-eligibility-title" class="font-semibold">Country missing from older eligibility answers</h3>
-            <p class="mt-1 text-sm">These older answers are unscoped, so they are unsafe for autofill and will not answer an employer form. They remain in this draft unless you explicitly remove them below.</p>
+            <h3 id="legacy-eligibility-title" class="font-semibold">An older eligibility answer needs a country</h3>
+            <p class="mt-1 text-sm">This answer was saved without a country, so Jobify will not use it on an employer form. You can keep it for reference or remove it the next time you save.</p>
             <div class="mt-3 space-y-3">
                 {% if has_legacy_work_authorized %}
                 <div class="rounded border border-amber-200 bg-white p-3">
                     <input type="hidden" name="eligibility.legacy_work_authorized" value="{% if eligibility.get('work_authorized') is sameas true %}true{% else %}false{% endif %}">
                     <p class="text-sm"><strong>Older “authorized to work” answer:</strong> {% if eligibility.get('work_authorized') is sameas true %}Yes{% else %}No{% endif %} — country unknown</p>
-                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_work_authorized"> Remove the older country-less work-authorization answer from the next saved revision</label>
+                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_work_authorized"> Remove this older work-authorization answer the next time you save</label>
                 </div>
                 {% endif %}
                 {% if has_legacy_sponsorship %}
                 <div class="rounded border border-amber-200 bg-white p-3">
                     <input type="hidden" name="eligibility.legacy_sponsorship_required" value="{% if eligibility.get('sponsorship_required') is sameas true %}true{% else %}false{% endif %}">
                     <p class="text-sm"><strong>Older “sponsorship required” answer:</strong> {% if eligibility.get('sponsorship_required') is sameas true %}Yes{% else %}No{% endif %} — country unknown</p>
-                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_sponsorship_required"> Remove the older country-less sponsorship answer from the next saved revision</label>
+                    <label class="profile-check mt-2"><input type="checkbox" name="eligibility.remove_legacy_sponsorship_required"> Remove this older sponsorship answer the next time you save</label>
                 </div>
                 {% endif %}
             </div>
@@ -141,35 +139,6 @@
         </div>
         <button type="button" data-add-repeat="eligibility_countries" class="profile-add">Add country eligibility</button>
 
-        <p class="profile-help mt-4">Relocation and travel are general preferences. They are not work-authorization declarations.</p>
-        <div class="profile-grid">
-            <label>Available from<input name="availability.available_from" type="date" value="{{ availability.get('available_from', '') }}"></label>
-            <label>Willing to relocate
-                <select name="eligibility.relocation">
-                    <option value="">Unspecified</option>
-                    <option value="true" {% if eligibility.get('relocation') is sameas true %}selected{% endif %}>Yes</option>
-                    <option value="false" {% if eligibility.get('relocation') is sameas false %}selected{% endif %}>No</option>
-                </select>
-            </label>
-            <label>Willing to travel
-                <select name="eligibility.travel">
-                    <option value="">Unspecified</option>
-                    <option value="true" {% if eligibility.get('travel') is sameas true %}selected{% endif %}>Yes</option>
-                    <option value="false" {% if eligibility.get('travel') is sameas false %}selected{% endif %}>No</option>
-                </select>
-            </label>
-            <label>Notice period<input name="availability.notice_period" value="{{ availability.get('notice_period', '') }}" placeholder="30 days"></label>
-        </div>
-    </fieldset>
-
-    <fieldset class="profile-fieldset">
-        <legend>Compensation preferences</legend>
-        <div class="profile-grid">
-            <label>Currency<input name="compensation.currency" value="{{ compensation.get('currency', '') }}" maxlength="3" placeholder="INR"></label>
-            <label>Period<select name="compensation.period"><option value="">Unspecified</option>{% for value in ['hourly', 'daily', 'weekly', 'monthly', 'annual'] %}<option value="{{ value }}" {% if compensation.get('period') == value %}selected{% endif %}>{{ value | title }}</option>{% endfor %}</select></label>
-            <label>Minimum<input name="compensation.minimum" type="number" min="0" step="any" value="{{ compensation.get('minimum', '') }}"></label>
-            <label>Maximum<input name="compensation.maximum" type="number" min="0" step="any" value="{{ compensation.get('maximum', '') }}"></label>
-        </div>
     </fieldset>
 
     <fieldset class="profile-fieldset">
@@ -217,100 +186,159 @@
         <button type="button" data-add-repeat="education" class="profile-add">Add education</button>
     </fieldset>
 
-    <fieldset class="profile-fieldset">
-        <legend>Skills and certifications</legend>
-        <label class="profile-json-label">Skills (one per line)
-            <textarea name="skills" rows="4">{{ facts.get('skills', []) | join('\n') }}</textarea>
-        </label>
-        <div data-repeat-list="certifications" class="space-y-3 mt-4">
-            {% for entry in facts.get('certifications', []) %}
-            <article data-repeat-item class="profile-repeat-item">
-                <input type="hidden" data-field="id" value="{{ entry.id }}">
+    <details class="profile-form-details">
+        <summary class="profile-form-summary">
+            <span>
+                <span class="profile-form-summary-title">Optional details</span>
+                <span class="profile-form-summary-help">Availability, preferences, compensation, certifications, and file defaults</span>
+            </span>
+        </summary>
+        <div class="profile-form-details-body">
+            <fieldset class="profile-fieldset profile-fieldset-first">
+                <legend>Availability and preferences</legend>
+                <p class="profile-help">Relocation and travel are general preferences, not work-authorization answers.</p>
                 <div class="profile-grid">
-                    <label>Name<input data-field="name" value="{{ entry.name or '' }}" required></label>
-                    <label>Issuer<input data-field="issuer" value="{{ entry.issuer or '' }}"></label>
-                    <label>Issued year and month<input data-field="issued_date" type="month" value="{% if entry.issued_date %}{{ entry.issued_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
-                    <label>Expires year and month<input data-field="expires_date" type="month" value="{% if entry.expires_date %}{{ entry.expires_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                    <label>Available from<input name="availability.available_from" type="date" value="{{ availability.get('available_from', '') }}"></label>
+                    <label>Notice period<input name="availability.notice_period" value="{{ availability.get('notice_period', '') }}" placeholder="30 days"></label>
+                    <label>Willing to relocate
+                        <select name="eligibility.relocation">
+                            <option value="">Unspecified</option>
+                            <option value="true" {% if eligibility.get('relocation') is sameas true %}selected{% endif %}>Yes</option>
+                            <option value="false" {% if eligibility.get('relocation') is sameas false %}selected{% endif %}>No</option>
+                        </select>
+                    </label>
+                    <label>Willing to travel
+                        <select name="eligibility.travel">
+                            <option value="">Unspecified</option>
+                            <option value="true" {% if eligibility.get('travel') is sameas true %}selected{% endif %}>Yes</option>
+                            <option value="false" {% if eligibility.get('travel') is sameas false %}selected{% endif %}>No</option>
+                        </select>
+                    </label>
                 </div>
-                <button type="button" data-remove-repeat class="profile-remove">Remove certification</button>
-            </article>
-            {% endfor %}
-        </div>
-        <button type="button" data-add-repeat="certifications" class="profile-add">Add certification</button>
-    </fieldset>
+            </fieldset>
 
-    <fieldset class="profile-fieldset">
-        <legend>Exact reusable screening answers</legend>
-        <p class="profile-help">Questions match by exact normalized text and optional ATS scope. Jobify never invents an answer.</p>
+            <fieldset class="profile-fieldset">
+                <legend>Compensation</legend>
+                <div class="profile-grid">
+                    <label>Currency<input name="compensation.currency" value="{{ compensation.get('currency', '') }}" maxlength="3" placeholder="INR"></label>
+                    <label>Period<select name="compensation.period"><option value="">Unspecified</option>{% for value in ['hourly', 'daily', 'weekly', 'monthly', 'annual'] %}<option value="{{ value }}" {% if compensation.get('period') == value %}selected{% endif %}>{{ value | title }}</option>{% endfor %}</select></label>
+                    <label>Minimum<input name="compensation.minimum" type="number" min="0" step="any" value="{{ compensation.get('minimum', '') }}"></label>
+                    <label>Maximum<input name="compensation.maximum" type="number" min="0" step="any" value="{{ compensation.get('maximum', '') }}"></label>
+                </div>
+            </fieldset>
+
+            <fieldset class="profile-fieldset">
+                <legend>Certifications</legend>
+                <div data-repeat-list="certifications" class="space-y-3">
+                    {% for entry in facts.get('certifications', []) %}
+                    <article data-repeat-item class="profile-repeat-item">
+                        <input type="hidden" data-field="id" value="{{ entry.id }}">
+                        <div class="profile-grid">
+                            <label>Name<input data-field="name" value="{{ entry.name or '' }}" required></label>
+                            <label>Issuer<input data-field="issuer" value="{{ entry.issuer or '' }}"></label>
+                            <label>Issued year and month<input data-field="issued_date" type="month" value="{% if entry.issued_date %}{{ entry.issued_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                            <label>Expires year and month<input data-field="expires_date" type="month" value="{% if entry.expires_date %}{{ entry.expires_date[:7] }}{% endif %}" placeholder="YYYY-MM"></label>
+                        </div>
+                        <button type="button" data-remove-repeat class="profile-remove">Remove certification</button>
+                    </article>
+                    {% endfor %}
+                </div>
+                <button type="button" data-add-repeat="certifications" class="profile-add">Add certification</button>
+            </fieldset>
+
+            <fieldset class="profile-fieldset">
+                <legend>Other links</legend>
+                <p class="profile-help">Add one per line in the format <code>Label | https://example.com</code>.</p>
+                <label class="profile-json-label">Other public links
+                    <textarea name="links.other" rows="3">{% for link in links.get('other', []) %}{{ link.label }} | {{ link.url }}{% if not loop.last %}
+{% endif %}{% endfor %}</textarea>
+                </label>
+            </fieldset>
+
+            <fieldset class="profile-fieldset">
+                <legend>Default files</legend>
+                <p class="profile-help">Choose the résumé or cover letter you usually want offered first for an application. You can choose a different file for any job.</p>
+                <div class="profile-grid">
+                    <label>Résumé
+                        <select name="document_defaults.resume">
+                            <option value="">No default</option>
+                            {% for document in documents if document.kind == 'resume' %}
+                            {% for version in document.versions %}
+                            <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('resume') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
+                            {% endfor %}
+                            {% endfor %}
+                        </select>
+                    </label>
+                    <label>Cover letter
+                        <select name="document_defaults.cover_letter">
+                            <option value="">No default</option>
+                            {% for document in documents if document.kind == 'cover_letter' %}
+                            {% for version in document.versions %}
+                            <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('cover_letter') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
+                            {% endfor %}
+                            {% endfor %}
+                        </select>
+                    </label>
+                </div>
+            </fieldset>
+        </div>
+    </details>
+
+    <details class="profile-form-details profile-form-details-advanced">
+        <summary class="profile-form-summary">
+            <span>
+                <span class="profile-form-summary-title">Advanced</span>
+                <span class="profile-form-summary-help">Optional saved answers for employer questions</span>
+            </span>
+        </summary>
+        <div class="profile-form-details-body">
+
+    <fieldset class="profile-fieldset profile-fieldset-first">
+        <legend>Saved answers for employer questions (optional)</legend>
+        <p class="profile-help">Save an answer only when you want to reuse it for the same employer question. Jobify matches the question wording and never guesses an answer.</p>
         <div data-repeat-list="screening_answers" class="space-y-3">
             {% for answer in facts.get('screening_answers', []) %}
             <article data-repeat-item class="profile-repeat-item">
                 <div class="profile-grid">
                     <label class="sm:col-span-2">Exact question<input data-field="question" value="{{ answer.question }}" required></label>
                     <label>Answer type<select data-field="answer_type">{% for value in ['text','boolean','single_select','multi_select','number','date'] %}<option value="{{ value }}" {% if answer.answer_type == value %}selected{% endif %}>{{ value | replace('_', ' ') | title }}</option>{% endfor %}</select></label>
-                    <label>Approved answer<input data-field="value" value="{% if answer.value is sequence and answer.value is not string %}{{ answer.value | join(', ') }}{% else %}{{ answer.value }}{% endif %}" required></label>
-                    <label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse" {% if answer.source == 'greenhouse' %}selected{% endif %}>Greenhouse</option><option value="lever" {% if answer.source == 'lever' %}selected{% endif %}>Lever</option></select></label>
-                    <label>Board ID scope<input data-field="source_scope" value="{{ answer.source_scope or '' }}"></label>
+                    <label>Saved answer<input data-field="value" value="{% if answer.value is sequence and answer.value is not string %}{{ answer.value | join(', ') }}{% else %}{{ answer.value }}{% endif %}" required></label>
+                    <label>Form provider<select data-field="source"><option value="">Any supported provider</option><option value="greenhouse" {% if answer.source == 'greenhouse' %}selected{% endif %}>Greenhouse</option><option value="lever" {% if answer.source == 'lever' %}selected{% endif %}>Lever</option></select></label>
+                    <label>Company or board ID (optional)<input data-field="source_scope" value="{{ answer.source_scope or '' }}"></label>
                 </div>
                 <button type="button" data-remove-repeat class="profile-remove">Remove answer</button>
             </article>
             {% endfor %}
         </div>
-        <button type="button" data-add-repeat="screening_answers" class="profile-add">Add exact answer</button>
+        <button type="button" data-add-repeat="screening_answers" class="profile-add">Add saved answer</button>
     </fieldset>
 
     <fieldset class="profile-fieldset profile-sensitive">
-        <legend>Sensitive declarations</legend>
-        <p class="profile-help">Optional and stored as plaintext in your private local SQLite database. Jobify never infers these values; every sensitive item stays unchecked until you explicitly reconfirm it for that employer form.</p>
+        <legend>Sensitive answers (optional)</legend>
+        <p class="profile-help">These can include demographic, disability, veteran, legal-history, or similar answers. They stay private on this computer, are never guessed, and must be confirmed before each use on an employer form.</p>
         <div data-repeat-list="sensitive_answers" class="space-y-3">
             {% for answer in active.get('sensitive_facts', {}).get('answers', []) %}
             <article data-repeat-item class="profile-repeat-item">
                 <div class="profile-grid">
-                    <label class="sm:col-span-2">Exact declaration<input data-field="question" value="{{ answer.question }}" required></label>
+                    <label class="sm:col-span-2">Employer question<input data-field="question" value="{{ answer.question }}" required></label>
                     <label>Category<select data-field="category">{% for value in ['demographic','legal_declaration','disability','veteran','criminal_history','salary_history','other_sensitive'] %}<option value="{{ value }}" {% if answer.category == value %}selected{% endif %}>{{ value | replace('_', ' ') | title }}</option>{% endfor %}</select></label>
                     <label>Answer type<select data-field="answer_type">{% for value in ['text','boolean','single_select','multi_select','number','date'] %}<option value="{{ value }}" {% if answer.answer_type == value %}selected{% endif %}>{{ value | replace('_', ' ') | title }}</option>{% endfor %}</select></label>
-                    <label>Approved answer<input data-field="value" value="{% if answer.value is sequence and answer.value is not string %}{{ answer.value | join(', ') }}{% else %}{{ answer.value }}{% endif %}" required></label>
-                    <label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse" {% if answer.source == 'greenhouse' %}selected{% endif %}>Greenhouse</option><option value="lever" {% if answer.source == 'lever' %}selected{% endif %}>Lever</option></select></label>
-                    <label>Board ID scope<input data-field="source_scope" value="{{ answer.source_scope or '' }}"></label>
+                    <label>Saved answer<input data-field="value" value="{% if answer.value is sequence and answer.value is not string %}{{ answer.value | join(', ') }}{% else %}{{ answer.value }}{% endif %}" required></label>
+                    <label>Form provider<select data-field="source"><option value="">Any supported provider</option><option value="greenhouse" {% if answer.source == 'greenhouse' %}selected{% endif %}>Greenhouse</option><option value="lever" {% if answer.source == 'lever' %}selected{% endif %}>Lever</option></select></label>
+                    <label>Company or board ID (optional)<input data-field="source_scope" value="{{ answer.source_scope or '' }}"></label>
                 </div>
-                <button type="button" data-remove-repeat class="profile-remove">Remove sensitive declaration</button>
+                <button type="button" data-remove-repeat class="profile-remove">Remove sensitive answer</button>
             </article>
             {% endfor %}
         </div>
-        <button type="button" data-add-repeat="sensitive_answers" class="profile-add">Add sensitive declaration</button>
+        <button type="button" data-add-repeat="sensitive_answers" class="profile-add">Add sensitive answer</button>
     </fieldset>
-
-    <fieldset class="profile-fieldset">
-        <legend>Default documents for this revision</legend>
-        <p class="profile-help">A job-specific selection can override these immutable defaults.</p>
-        <div class="profile-grid">
-            <label>Resume
-                <select name="document_defaults.resume">
-                    <option value="">No default</option>
-                    {% for document in documents if document.kind == 'resume' %}
-                    {% for version in document.versions %}
-                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('resume') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
-                    {% endfor %}
-                    {% endfor %}
-                </select>
-            </label>
-            <label>Cover letter
-                <select name="document_defaults.cover_letter">
-                    <option value="">No default</option>
-                    {% for document in documents if document.kind == 'cover_letter' %}
-                    {% for version in document.versions %}
-                    <option value="{{ version.id }}" {% if active.get('document_defaults', {}).get('cover_letter') == version.id %}selected{% endif %} {% if document.archived_at %}disabled data-document-available="false"{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
-                    {% endfor %}
-                    {% endfor %}
-                </select>
-            </label>
         </div>
-    </fieldset>
+    </details>
 
-    <div class="flex flex-wrap items-center gap-3 mt-5">
-        <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Review changes</button>
-        <button type="reset" class="px-4 py-2 text-sm border rounded-lg text-gray-700 hover:bg-gray-50">Reset</button>
-        <span class="text-xs text-gray-500">This opens a preview first. No employer form is contacted from this page.</span>
+    <div class="flex flex-wrap items-center gap-3 mt-5 border-t pt-5">
+        <button type="reset" class="px-4 py-2 text-sm border rounded-lg text-gray-700 hover:bg-gray-50">Discard unsaved changes</button>
+        <span class="text-xs text-gray-500">Saving this profile never submits an employer application.</span>
     </div>
 </form>
 
@@ -318,5 +346,5 @@
 <template id="profile-template-employment"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Employer<input data-field="employer" required></label><label>Title<input data-field="title"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label class="profile-check"><input data-field="current" type="checkbox"> Current role</label></div><button type="button" data-remove-repeat class="profile-remove">Remove employment</button></article></template>
 <template id="profile-template-education"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Institution<input data-field="institution" required></label><label>Degree<input data-field="degree"></label><label>Field of study<input data-field="field_of_study"></label><label>Location<input data-field="location"></label><label>Start year and month<input data-field="start_date" type="month" placeholder="YYYY-MM"></label><label>End year and month<input data-field="end_date" type="month" placeholder="YYYY-MM"></label><label>GPA<input data-field="gpa"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove education</button></article></template>
 <template id="profile-template-certifications"><article data-repeat-item class="profile-repeat-item"><input type="hidden" data-field="id"><div class="profile-grid"><label>Name<input data-field="name" required></label><label>Issuer<input data-field="issuer"></label><label>Issued year and month<input data-field="issued_date" type="month" placeholder="YYYY-MM"></label><label>Expires year and month<input data-field="expires_date" type="month" placeholder="YYYY-MM"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove certification</button></article></template>
-<template id="profile-template-screening_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Exact question<input data-field="question" required></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Approved answer<input data-field="value" required></label><label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Board ID scope<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove answer</button></article></template>
-<template id="profile-template-sensitive_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Exact declaration<input data-field="question" required></label><label>Category<select data-field="category"><option value="demographic">Demographic</option><option value="legal_declaration">Legal declaration</option><option value="disability">Disability</option><option value="veteran">Veteran</option><option value="criminal_history">Criminal history</option><option value="salary_history">Salary history</option><option value="other_sensitive">Other sensitive</option></select></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Approved answer<input data-field="value" required></label><label>ATS<select data-field="source"><option value="">Any supported ATS</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Board ID scope<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove sensitive declaration</button></article></template>
+<template id="profile-template-screening_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Exact question<input data-field="question" required></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Saved answer<input data-field="value" required></label><label>Form provider<select data-field="source"><option value="">Any supported provider</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Company or board ID (optional)<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove answer</button></article></template>
+<template id="profile-template-sensitive_answers"><article data-repeat-item class="profile-repeat-item"><div class="profile-grid"><label class="sm:col-span-2">Employer question<input data-field="question" required></label><label>Category<select data-field="category"><option value="demographic">Demographic</option><option value="legal_declaration">Legal declaration</option><option value="disability">Disability</option><option value="veteran">Veteran</option><option value="criminal_history">Criminal history</option><option value="salary_history">Salary history</option><option value="other_sensitive">Other sensitive</option></select></label><label>Answer type<select data-field="answer_type"><option value="text">Text</option><option value="boolean">Boolean</option><option value="single_select">Single select</option><option value="multi_select">Multi select</option><option value="number">Number</option><option value="date">Date</option></select></label><label>Saved answer<input data-field="value" required></label><label>Form provider<select data-field="source"><option value="">Any supported provider</option><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select></label><label>Company or board ID (optional)<input data-field="source_scope"></label></div><button type="button" data-remove-repeat class="profile-remove">Remove sensitive answer</button></article></template>

@@ -153,13 +153,22 @@ representations on the user's behalf.
 ## D020 — SQLite owns one immutable application-profile timeline
 
 Reviewed autofill uses one active revision from an append-only SQLite profile
-timeline. Saving is an explicit review-and-approve action and captures the exact
-facts plus selected immutable document versions. A job may pin a different profile
-or document selection and its own explicit application country. Residence country,
-phone country, and application country are separate facts and never substitute for
-one another. Legacy global eligibility booleans remain compatible history but are
-not autofill authority. `user_profile.yaml` remains legacy AI/preferences context and
-is neither imported into nor treated as authority for browser filling.
+timeline. Clicking **Save profile** after editing is explicit approval: the server
+validates the draft, applies the optimistic state check, appends an immutable
+revision, and advances the active pointer atomically. **Previous versions** stays
+collapsed in the normal interface but retains deliberate **Restore this version**
+access. A job may pin a different profile or document selection and its own explicit
+application country. Residence country, phone country, and application country are
+separate facts and never substitute for one another. Legacy global eligibility
+booleans remain compatible history but are not autofill authority.
+`user_profile.yaml` remains legacy AI/preferences context and is neither imported
+into nor treated as authority for browser filling.
+
+The normal editor calls exact reusable screening facts **Saved answers for employer
+questions (optional)** and places them under collapsed **Advanced**. The label does
+not broaden matching: an answer is reusable only for the same normalized question
+text and any saved ATS/Board scope, and it remains reviewable on the employer-form
+preview before filling.
 
 ## D021 — Managed application documents are private immutable copies
 
@@ -186,6 +195,8 @@ The private local SQLite profile may contain user-entered demographic, disabilit
 veteran, criminal-history, salary-history, and other sensitive/legal declarations
 because this is a single-user local tool. They remain isolated from the normal profile projection,
 are never inferred or selected by default, and require explicit per-form approval.
+The editor presents them as **Sensitive answers (optional)** under collapsed
+**Advanced**; that friendlier label and placement do not weaken this boundary.
 Their values, raw employer forms, credentials, cookies, and document bodies never
 enter normal logs or autofill audit rows. Passwords, CAPTCHA, signatures,
 attestations, government IDs, and banking data are never stored or filled.
@@ -212,12 +223,18 @@ imports do not. Existing non-empty editor values always win, imported draft valu
 visibly attributed and can be removed or undone. A failed or no-op later extraction
 preserves the last successful fill's provenance and undo boundary, and a parser failure
 never turns a successful immutable import into a failed import. The same action can be requested
-again for an existing résumé version. The user still completes the normal normalized
-whole-profile review and explicit approval before any value becomes autofill authority.
-After server validation, the **Approve & save profile** button is itself that explicit
-approval; a second approval checkbox would add friction without adding authority.
-The final write locks the profile workspace until success or a recoverable failure so
-editing cannot race with the immutable revision being committed.
+again for an existing résumé version. No suggestion becomes autofill authority until
+the user saves a server-validated profile.
+
+The initial Phase 5.5 editor exposed **Review changes**, followed by **Approve & save
+profile**; that final button—not an additional checkbox—was the recorded explicit
+approval. The 2026-08-08 usability amendment removes the intermediate profile-review
+screen and renames the final action **Save profile**. That one click is now the
+explicit approval to validate, append, and activate the immutable revision. This is
+a presentation change only: focused validation errors, optimistic conflict fencing,
+dirty-state warnings, and workspace locking through success or a recoverable failure
+remain. It does not remove or weaken the separate mandatory employer-form preview,
+action selection, and sensitive reconfirmation in the extension.
 
 Extractor contract v2 supports DOCX and text-based PDF content, cautious header
 identity/contact/profile links, explicit skills, pipe-delimited records, and bounded

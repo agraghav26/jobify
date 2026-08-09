@@ -6,6 +6,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 import io
 from pathlib import Path
+import re
 import threading
 import time
 import uuid
@@ -196,19 +197,37 @@ def test_profile_sensitive_projection_and_second_revision(autofill_client):
 
     page = client.get("/application-profile", headers={"Accept": "text/html"})
     assert page.status_code == 200
+    assert "Your application details" in page.text
     assert "Add employment" in page.text
     assert "Add education" in page.text
-    assert "Compensation preferences" in page.text
+    assert "Optional details" in page.text
+    assert "Compensation" in page.text
     assert "Writing | https://ada.example.test/writing" in page.text
     assert 'value="annual"' in page.text
-    assert page.text.count("Review changes") == 2
+    assert page.text.count("Save profile") == 1
+    assert "Review changes" not in page.text
     assert "Start year and month" in page.text
     assert "existing YYYY-MM-DD values remain supported" in page.text
-    assert "Approve &amp; save profile" in page.text
+    assert "Approve &amp; save profile" not in page.text
     assert "Phone country/region" in page.text
-    assert "Work eligibility and preferences" in page.text
-    assert "profile-review-approved" not in page.text
-    assert "stored as plaintext in your private local SQLite database" in page.text
+    assert "Work eligibility" in page.text
+    assert "Saved answers for employer questions (optional)" in page.text
+    assert "Sensitive answers (optional)" in page.text
+    assert "stay private on this computer" in page.text
+    assert "Previous versions" in page.text
+    for collapsed_label in (
+        "Optional details", "Advanced", "Browser autofill", "Previous versions",
+    ):
+        assert re.search(
+            rf"<details(?![^>]*\bopen\b)[^>]*>"
+            rf"(?:(?!</details>).)*?{re.escape(collapsed_label)}",
+            page.text,
+            re.DOTALL,
+        )
+    assert "Contract v1" not in page.text
+    assert "facts hash" not in page.text.lower()
+    assert "AUTOFILL_BRIDGE_ENABLED" not in page.text
+    assert "environment variable" not in page.text.lower()
     assert '"includeIndicatorStyles":false' in page.text
 
 
@@ -334,8 +353,8 @@ def test_managed_document_import_and_job_selection(autofill_client):
     assert f'value="{second.json()["id"]}"' in job_page.text
     assert '<option value="IN" selected>India (IN)</option>' in job_page.text
     profile_page = client.get("/application-profile", headers={"Accept": "text/html"})
-    assert "2 immutable versions" in profile_page.text
-    assert "Add a new immutable version" in profile_page.text
+    assert "2 versions" in profile_page.text
+    assert "Upload update" in profile_page.text
 
 
 def test_managed_resume_produces_transient_local_unapproved_suggestions(

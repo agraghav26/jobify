@@ -16,7 +16,7 @@ The supported lifecycle is:
 4. A unique strictly verified Greenhouse/Lever Board ID becomes `ready_to_scrape`; credible Workday, Ashby, custom, or other evidence becomes `unsupported`; ambiguous/absent evidence becomes `needs_input`; exhausted infrastructure retries become `failed`.
 5. **Scrape jobs**, **Scrape All**, CLI, **Run now**, and due schedule ticks create durable logical requests and coalesced exact-scope work.
 6. Complete reconciliation updates the inbox for newly confirmed jobs. Optional Telegram sends only post-activation consolidated digests.
-7. The user imports a résumé, reviews/removes its unapproved draft additions, and explicitly approves one immutable local application-profile revision with selected PDF/DOCX versions.
+7. In **Your application details**, the user uploads a résumé, reviews/removes its unapproved draft additions, and clicks **Save profile** to validate, append, and activate one immutable local application-profile revision with selected PDF/DOCX versions.
 8. For that retained job, the user pins the profile/documents and explicitly chooses the application country; Jobify never derives it from the source location.
 9. An explicitly paired Chromium extension inventories the exact retained Greenhouse or Lever application page and asks Jobify for a deterministic preview.
 10. The user reviews each proposed action and attachment, separately reconfirms any sensitive declaration, and explicitly authorizes the selected fill actions.
@@ -286,13 +286,13 @@ flowchart LR
 
 Telegram is outbound-only and requires `TELEGRAM_NOTIFICATIONS_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_CHAT_ID`. Enabling stores the current event watermark, not credentials, and does not send old inbox rows. Digests are canonical-request grouped, deterministically ordered and bounded. Definitive failures retry; successful deliveries never retry; ambiguous provider outcomes require an explicit operator retry with a possible-duplicate confirmation.
 
-## 10. Unified application profile and reviewed autofill
+## 10. Your application details and reviewed autofill
 
 ### Profile and managed documents
 
-SQLite is the sole application-fact authority. `user_profile.yaml` remains the legacy AI-provider/preferences input and is never imported into autofill. A profile edit is first normalized and shown as a review; explicit approval appends an immutable `application_profile_revisions` row and atomically advances the singleton active pointer with an optimistic revision check. Old revisions remain addressable. Per-job selections pin one profile revision, an explicit application country, and optional resume/cover-letter versions; later profile or document changes do not silently alter an already reviewed selection. The schema/API keeps application country nullable for retained history and compatible callers, but the dashboard requires it before saving a new selection. A null country does not block unrelated contact mappings; it leaves eligibility unresolved.
+SQLite is the sole application-fact authority. `user_profile.yaml` remains the legacy AI-provider/preferences input and is never imported into autofill. One **Save profile** click is explicit approval to submit the draft for server normalization and validation; if the optimistic active-revision check still passes, one transaction appends an immutable `application_profile_revisions` row and advances the singleton active pointer. Invalid input returns focused errors without saving, and a conflict cannot overwrite a newer revision. Old revisions remain addressable under collapsed **Previous versions**, where **Restore this version** deliberately reactivates one without exposing hashes or the profile contract version in the normal UI. Per-job selections pin one profile revision, an explicit application country, and optional resume/cover-letter versions; later profile or document changes do not silently alter an already reviewed selection. The schema/API keeps application country nullable for retained history and compatible callers, but the dashboard requires it before saving a new selection. A null country does not block unrelated contact mappings; it leaves eligibility unresolved.
 
-The additive v1 fact contract covers identity, contact/address, public HTTPS links, eligibility, availability, compensation preferences, ordered employment/education/certification entries, skills, and exact reusable screening answers. Residence country, phone country/region, and per-job application country are independent recognized ISO alpha-2 values. The phone itself is saved in E.164 form; an optional phone region requires that E.164 phone, constrains a separate phone-country control, and is never derived from the prefix. Authorization and sponsorship live in country-scoped rows: countries must be unique, every row includes at least one explicit boolean, and either unknown boolean may be omitted. Older global booleans remain round-trippable for compatibility and visible for explicit removal, but they are never autofill authority. Saved screening answers match exact normalized question text and may be narrowed to one ATS and Board ID. Sensitive answers live in a separately serialized projection and cover demographic, disability, veteran, legal, criminal-history, salary-history, and explicitly labelled other-sensitive declarations. They are plaintext inside the user's private local SQLite file by explicit product choice, but are never inferred, default-selected, or included in normal API projections or logs.
+The additive v1 fact contract covers identity, contact/address, public HTTPS links, eligibility, availability, compensation preferences, ordered employment/education/certification entries, skills, and exact reusable screening answers. Residence country, phone country/region, and per-job application country are independent recognized ISO alpha-2 values. The phone itself is saved in E.164 form; an optional phone region requires that E.164 phone, constrains a separate phone-country control, and is never derived from the prefix. Authorization and sponsorship live in country-scoped rows: countries must be unique, every row includes at least one explicit boolean, and either unknown boolean may be omitted. Older global booleans remain round-trippable for compatibility and visible for explicit removal, but they are never autofill authority. The UI calls screening entries **Saved answers for employer questions (optional)**: they match exact normalized question text, may be narrowed to one ATS and Board ID, and are not generated or applied to merely similar questions. **Sensitive answers (optional)** live in a separately serialized projection and cover demographic, disability, veteran, legal, criminal-history, salary-history, and explicitly labelled other-sensitive declarations. They are plaintext inside the user's private local SQLite file by explicit product choice, but are never inferred, default-selected, or included in normal API projections or logs; every use still requires per-form reconfirmation.
 
 Resume and cover-letter files are immutable managed copies, not references to mutable user paths. Import accepts a content-verified PDF or DOCX up to 10 MiB, stages metadata, writes an opaque UUID filename under the mode-0700 private directory, fsyncs, then marks the version available. Individual files use mode 0600. The active SQLite file and present WAL sidecars are also tightened to 0600; configured backup trees and private-data bundles are 0700 with contained files at 0600, including retained older backup material. Stored size and SHA-256 are checked on every read. Archive hides a document from future selection without deleting its history. SQLite and the managed document directory form one recovery unit; `make private-data-backup` copies and verifies both with a manifest.
 
@@ -300,27 +300,38 @@ DOCX admission reads and bounds the raw ZIP end-of-central-directory metadata be
 Python materializes any entry list. ZIP64/multi-disk containers, more than 2,000
 entries, and more than 50 MiB expanded content fail closed.
 
-Application documents and résumé import appear before the long profile form. A
-document mutation refreshes the managed-document list and default-document choices
-without replacing the profile form, so existing unsaved values are not discarded. A résumé import additionally runs bounded local extraction
+**Résumé and files** appears before the long profile form, and **Upload résumé** is
+the normal import action. A document mutation refreshes the managed-document list
+and default-document choices without replacing the profile form, so existing unsaved
+values are not discarded. A résumé upload additionally runs bounded local extraction
 and adds only unambiguous, non-conflicting values to the browser draft. Those values
 carry a visible **From résumé** marker plus an accessible source description; color is
 only a secondary cue. Targeted undo applies only to the latest successful résumé
 import/refill and preserves any value edited afterward; a failed or no-op later read
 does not discard the earlier fill's markers or undo boundary. Editing a value turns it
-into an ordinary user draft value. If additions change a prepared approval
-preview, that now-stale preview is invalidated. Cover-letter imports never run résumé
-extraction. The editor shows a dirty-state warning, duplicates the whole-profile
-**Review changes** action, and disables an employment end month when **Current role**
-is selected. The validated review uses friendly field labels with an optional exact
-data disclosure; **Approve & save profile** is the one final confirmation, without a
-second checkbox. While that final write is running, the complete profile workspace is
-temporarily locked and the external status announces progress; a failed write unlocks
-the same validated review for retry. Employment, education, and certification inputs ask for
-`YYYY-MM`; the server continues accepting retained `YYYY-MM-DD` values for backward
-compatibility.
+into an ordinary user draft value. Cover-letter uploads never run résumé extraction.
 
-Each new résumé version is parsed automatically, and **Fill empty profile fields**
+The everyday page keeps personal details, work eligibility, employment, education,
+links, and skills prominent. Compensation, availability, certifications, and other
+secondary fields live under **Optional details**. Collapsed **Advanced** contains the
+plain-language **Saved answers for employer questions (optional)** and **Sensitive
+answers (optional)** controls. Collapsed **Browser autofill** contains pairing and
+bridge status; normal users do not see environment-variable setup instructions in the
+profile workflow.
+
+The editor shows a dirty-state warning, keeps **Save profile** reachable, disables an
+employment end month when **Current role** is selected, and warns before navigation
+with unsaved changes. Clicking **Save profile** sends the current draft through server
+validation and is itself explicit approval to append the immutable revision; there is
+no intermediate whole-profile review screen or second approval control. While the
+write is running, the complete profile workspace is temporarily locked and the
+external status announces progress. Browser-detected invalid controls receive focus;
+server validation failures are announced in the focused status message. A recoverable
+write failure unlocks the editor for retry without discarding the draft.
+Employment, education, and certification inputs ask for `YYYY-MM`; the server
+continues accepting retained `YYYY-MM-DD` values for backward compatibility.
+
+Each new résumé version is parsed automatically, and **Fill missing details from résumé**
 can request the same operation again for an existing immutable version. DOCX and
 text-based PDF parsing runs outside the dashboard process with hard
 CPU, memory-growth, wall-time, input/output, page, expanded-container/stream, unit,
@@ -338,7 +349,7 @@ values and hashed provenance—not raw résumé text or evidence snippets—and 
 transient. Jobify never overwrites a non-empty scalar field, chooses among conflicting
 scalar candidates, or exceeds the profile's collection limits. Unique structured and
 list values may be added to the unsaved draft, but still require the ordinary
-normalized profile preview and explicit approval.
+server-validated **Save profile** approval.
 Contact suggestions come only from the bounded résumé header or an explicit Contact
 section; reference contacts are ignored. Postal-address components, residence or
 application country, phone region/calling code, country-scoped eligibility,
@@ -347,20 +358,24 @@ answers are never inferred from a résumé.
 
 ```mermaid
 flowchart LR
-    Import[Import résumé PDF or DOCX] --> Verify[Verify type size and hash]
+    Import[Upload résumé PDF or DOCX] --> Verify[Verify type size and hash]
     Verify --> Version[Immutable managed version]
     Version --> Extract[Bounded local extraction]
     Extract --> Draft[Highlighted unsaved draft additions]
     Draft --> Edit[Edit saved facts: review remove or undo additions]
-    Edit --> Review[Review normalized facts]
-    Review --> Approve[Approve immutable revision]
-    Approve --> Active[Advance active revision]
+    Edit --> Save[Save profile: validate and explicitly approve]
+    Save --> Active[Append and activate immutable revision]
     Active --> Select[Pin profile documents and application country per job]
     Version --> Select
-    Select --> Preview[Reviewed autofill preview]
+    Select --> Preview[Mandatory employer-form autofill preview]
 ```
 
 ### Pairing and trust boundary
+
+Everyday pairing and status controls appear only when the user expands **Browser
+autofill**. This placement does not merge profile saving with form approval: every
+employer-form fill still begins with the extension's non-mutating preview and
+requires approval of the selected actions.
 
 The extension bridge is disabled unless `AUTOFILL_BRIDGE_ENABLED=true`. Its configured origin must be one exact `http://127.0.0.1:PORT` value. Dashboard middleware rejects other Host headers, cross-origin browser writes, cross-site Fetch Metadata, and mismatched double-submit CSRF tokens; responses use no-store, frame denial, a self-only CSP, no MIME sniffing, no referrer, and a restrictive Permissions Policy. Interactive API documentation is disabled unless explicitly enabled for development.
 
@@ -483,7 +498,7 @@ Controlled Phase 5.5.1 v5→v6 rollout:
 3. Start exactly one v6 entrypoint with the configured backup directory. Let automatic migration create one verified pre-v6 database backup and checksum; do not use `rebuild-db`.
 4. Verify schema 6, every retained v5 count/hash, both `application_country` columns, `mapping_contract_version`, and null values in all three added columns for every pre-v6 row. Confirm old preview rows remain history but cannot be approved.
 5. Restart the normal dashboard/workers with the bridge still disabled. Confirm startup creates no profile revision, pairing, scrape request, application confirmation, ATS request, or Telegram delivery.
-6. Edit the profile deliberately: select residence and phone countries independently, enter only country-scoped eligibility facts actually known, explicitly remove any legacy globals if desired, review, and approve a new immutable revision. Nothing is converted automatically.
+6. Edit the profile deliberately: select residence and phone countries independently, enter only country-scoped eligibility facts actually known, explicitly remove any legacy globals if desired, and click **Save profile**. That click validates and explicitly approves one new immutable revision; nothing is converted automatically.
 7. On one retained canary job, pin the desired profile/documents and explicitly select its application country. Create a new private-data backup after these approved changes.
 8. Build/package extension 0.5.6 twice and compare SHA-256. Manually load `extension/dist`; Jobify never installs it. Run the local Greenhouse/Lever country-and-phone fixtures before enabling the bridge.
 9. Enable only the exact loopback bridge, pair protocol v2, and repeat the local fixture canary. Keep Telegram disabled. A live employer-form preview/fill is a later deliberate user-observed action, never an automated acceptance test; the user reviews and personally submits.
@@ -500,6 +515,6 @@ Recovery:
 
 Tests cover fresh/v1/v2/v3/v4/v5 migration, one concurrent backup, full retained hashes including nonempty discovery/automation/profile/autofill history, v6 zero-backfill and old-mapping-session fencing, pending-chain rollback, restore after post-check failure, constraints/indexes/append-only triggers, strict empty envelopes, ambiguity, unsupported/custom fixtures, SSRF/DNS/redirect/body limits, request/key/scope idempotency, schedule arithmetic, leases/retries/restart/cancellation, stale results, notification promotion/suppression, Telegram definitive/ambiguous outcomes, registry export/retry/conflict, 200/202/404/409/412/422/426 APIs, persistent HTMX without refresh, real-Uvicorn responsiveness, Chromium focus/mobile/console behavior, and all Phase 5.2/5.3/5.4 regressions.
 
-Phase 5.5/5.5.1 additionally tests profile normalization/immutability/optimistic revisions, recognized-country validation, legacy eligibility round-trip/removal, sensitive projection isolation, managed PDF/DOCX import/recovery/hash checks, bounded extractor-v2 coverage and country exclusions, automatic non-overwriting draft population, latest-operation undo with edited-value preservation, stale-review invalidation, private-data backup, pairing expiry/revocation/origin/installation/protocol-v2 binding, exact application-target identity, cross-language country/mapping-version plan fingerprints, application-country staleness, eligibility mismatch/declaration fences, combined/split-phone controls, exact country identity, structural passes, capability/document scope, idempotent result/undo/confirmation, and hostile inputs. TypeScript tests cover both adapters and extension security contracts. Real Chromium runs only local sanitized Greenhouse/Lever fixtures with all unexpected network aborted and proves native events, file assignment, country-safe selection, undo, stale-form zero mutation, and zero Submit/final-button activation.
+Phase 5.5/5.5.1 additionally tests profile normalization/immutability/optimistic revisions, single-action save validation and error recovery, recognized-country validation, legacy eligibility round-trip/removal, sensitive projection isolation, managed PDF/DOCX import/recovery/hash checks, bounded extractor-v2 coverage and country exclusions, automatic non-overwriting draft population, latest-operation undo with edited-value preservation, private-data backup, pairing expiry/revocation/origin/installation/protocol-v2 binding, exact application-target identity, cross-language country/mapping-version plan fingerprints, application-country staleness, eligibility mismatch/declaration fences, combined/split-phone controls, exact country identity, structural passes, capability/document scope, idempotent result/undo/confirmation, and hostile inputs. TypeScript tests cover both adapters and extension security contracts. Real Chromium runs only local sanitized Greenhouse/Lever fixtures with all unexpected network aborted and proves native events, file assignment, country-safe selection, undo, stale-form zero mutation, and zero Submit/final-button activation.
 
 Live smoke checks are intentional, read-only, and separate from deterministic tests. Runtime counts are rollout observations, never documentation truth.

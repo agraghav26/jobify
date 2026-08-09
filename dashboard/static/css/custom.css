@@ -133,6 +133,12 @@ button.htmx-request,
     justify-content: space-between;
     padding: 0.75rem;
 }
+.profile-save-bar-sticky {
+    box-shadow: 0 0.25rem 0.75rem rgba(17, 24, 39, 0.06);
+    position: sticky;
+    top: 0.75rem;
+    z-index: 20;
+}
 .profile-dirty-indicator {
     color: #4b5563;
     font-size: 0.75rem;
@@ -259,8 +265,96 @@ button.htmx-request,
     border-radius: 0.5rem;
     padding: 1rem;
 }
+.profile-form-details {
+    border: 1px solid #e5e7eb;
+    border-radius: 0.625rem;
+    margin-top: 1.25rem;
+    overflow: hidden;
+}
+.profile-form-summary,
+.profile-panel-summary {
+    align-items: center;
+    cursor: pointer;
+    display: flex;
+    gap: 0.75rem;
+    justify-content: space-between;
+    list-style: none;
+}
+.profile-form-summary::-webkit-details-marker,
+.profile-panel-summary::-webkit-details-marker {
+    display: none;
+}
+.profile-form-summary::after,
+.profile-panel-summary::after {
+    color: #6b7280;
+    content: "+";
+    flex: 0 0 auto;
+    font-size: 1.25rem;
+    font-weight: 400;
+    line-height: 1;
+}
+.profile-form-details[open] > .profile-form-summary::after,
+.profile-panel-details[open] > .profile-panel-summary::after {
+    content: "−";
+}
+.profile-form-summary {
+    background: #f9fafb;
+    padding: 1rem;
+}
+.profile-form-summary:hover,
+.profile-panel-summary:hover {
+    background: #f3f4f6;
+}
+.profile-form-summary:focus-visible,
+.profile-panel-summary:focus-visible {
+    outline: 3px solid rgba(79, 70, 229, 0.25);
+    outline-offset: -3px;
+}
+.profile-form-summary-title,
+.profile-form-summary-help {
+    display: block;
+}
+.profile-form-summary-title {
+    color: #374151;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+.profile-form-summary-help {
+    color: #6b7280;
+    font-size: 0.75rem;
+    font-weight: 400;
+    margin-top: 0.125rem;
+}
+.profile-form-details-body {
+    padding: 0 1rem 1rem;
+}
+.profile-fieldset-first {
+    border-top: 0;
+    margin-top: 0;
+    padding-top: 1rem;
+}
+.profile-panel-summary {
+    padding: 1.25rem;
+}
+.profile-panel-summary > :first-child {
+    flex: 1 1 auto;
+}
+.profile-detail-count {
+    align-items: center;
+    background: #f3f4f6;
+    border-radius: 9999px;
+    color: #4b5563;
+    display: inline-flex;
+    flex: 0 0 auto;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    justify-content: center;
+    min-width: 1.5rem;
+    padding: 0.125rem 0.5rem;
+}
 @media (max-width: 640px) {
     .profile-grid { grid-template-columns: minmax(0, 1fr); }
+    .profile-save-bar-sticky { top: 0.5rem; }
 }
 
 /* Kanban scrollbar */

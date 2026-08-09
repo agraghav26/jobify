@@ -1,35 +1,35 @@
 <section class="bg-white rounded-lg shadow-sm border p-6">
     <div class="flex items-start justify-between gap-3">
         <div>
-            <h2 class="text-lg font-semibold text-gray-900">Application documents</h2>
-            <p class="text-sm text-gray-500 mt-1">Import a résumé first. Safe facts are added to the unsaved profile draft automatically; you still review and approve every saved revision.</p>
-            <p class="text-xs text-gray-500 mt-1">Names, header contact details and public links, skills, and clearly structured employment, education, or certifications can be added. Address, eligibility, availability, compensation, screening, and sensitive/legal answers remain manual. Existing form values are never overwritten.</p>
-            <p class="text-xs text-gray-500 mt-1">Managed immutable PDF/DOCX copies, maximum {{ document_max_mb }} MiB.</p>
+            <h2 class="text-lg font-semibold text-gray-900">Résumé and files</h2>
+            <p class="text-sm text-gray-500 mt-1">Upload your résumé to fill missing details in the form. You can edit everything before saving.</p>
+            <p class="text-xs text-gray-500 mt-1">Jobify can add clear contact details, links, skills, employment, education, and certifications. It never replaces a field you have already filled, and eligibility or sensitive answers always stay manual.</p>
+            <p class="text-xs text-gray-500 mt-1">PDF or DOCX, up to {{ document_max_mb }} MiB. Files are kept privately on this computer.</p>
         </div>
     </div>
     <form id="document-import-form" class="mt-5 grid grid-cols-1 sm:grid-cols-4 gap-3">
         <label class="text-sm text-gray-700">Type
             <select name="kind" class="mt-1 w-full border rounded-lg px-3 py-2">
-                <option value="resume">Resume</option>
+                <option value="resume">Résumé</option>
                 <option value="cover_letter">Cover letter</option>
             </select>
         </label>
-        <label class="text-sm text-gray-700 sm:col-span-1">Label
-            <input name="label" required maxlength="120" class="mt-1 w-full border rounded-lg px-3 py-2" placeholder="General resume">
+        <label class="text-sm text-gray-700 sm:col-span-1">Name
+            <input name="label" required maxlength="120" class="mt-1 w-full border rounded-lg px-3 py-2" placeholder="General résumé">
         </label>
         <label class="text-sm text-gray-700 sm:col-span-2">PDF or DOCX
             <input name="file" type="file" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="mt-1 w-full border rounded-lg px-3 py-2 bg-white">
         </label>
         <div class="sm:col-span-4">
-            <button type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Import immutable version</button>
+            <button id="document-import-submit" type="submit" class="px-4 py-2 text-sm bg-primary text-white rounded-lg hover:bg-primary-dark">Upload résumé</button>
         </div>
     </form>
     <div id="document-refresh-recovery" class="hidden mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3" role="alert">
         <p id="document-refresh-recovery-message" class="text-sm text-amber-900"></p>
         <button id="document-refresh-retry" type="button" class="mt-2 px-3 py-2 text-sm border border-amber-500 text-amber-950 rounded-lg hover:bg-amber-100">
-            Retry document panel refresh
+            Try loading the file list again
         </button>
-        <p class="mt-2 text-xs text-amber-800">This performs a read-only page refresh and never repeats the earlier import, version, or archive request.</p>
+        <p class="mt-2 text-xs text-amber-800">This reloads the list without uploading or changing the file again.</p>
     </div>
     <div class="mt-5 space-y-3" id="application-document-list">
         {% for document in documents %}
@@ -37,28 +37,28 @@
             <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
             <div>
                 <p class="font-medium text-gray-900">{{ document.label }}</p>
-                <p class="text-xs text-gray-500 mt-1">{{ document.kind | replace('_', ' ') | title }} · {{ document.versions | length }} immutable version{% if document.versions | length != 1 %}s{% endif %}</p>
+                <p class="text-xs text-gray-500 mt-1">{% if document.kind == 'resume' %}Résumé{% else %}Cover letter{% endif %} · {{ document.versions | length }} version{% if document.versions | length != 1 %}s{% endif %}</p>
             </div>
             {% if not document.archived_at %}
-            <button type="button" data-archive-document="{{ document.id }}" class="text-sm text-red-700 hover:underline">Archive</button>
+            <button type="button" data-archive-document="{{ document.id }}" class="text-sm text-red-700 hover:underline">Stop using</button>
             {% else %}
-            <span class="text-xs text-gray-500">Archived</span>
+            <span class="text-xs text-gray-500">Not in use</span>
             {% endif %}
             </div>
             {% if document.versions %}
             <ol class="mt-3 space-y-1" aria-label="{{ document.label }} version history">
                 {% for version in document.versions %}
                 <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-600">
-                    <span>v{{ version.version_number }} · {{ version.original_filename }} · {{ version.byte_size }} bytes · {{ version.available_at | timeago }}{% if loop.first %} · latest{% endif %}</span>
+                    <span>Version {{ version.version_number }} · {{ version.original_filename }} · {{ version.available_at | timeago }}{% if loop.first %} · latest{% endif %}</span>
                     {% if document.kind == 'resume' %}
                     <button type="button"
                             data-resume-autofill
                             data-document-id="{{ document.id }}"
                             data-document-version-id="{{ version.id }}"
                             data-document-version-label="{{ document.label }} · v{{ version.version_number }}"
-                            aria-label="Fill empty profile fields from {{ document.label }} version {{ version.version_number }}"
+                            aria-label="Fill missing details from {{ document.label }} version {{ version.version_number }}"
                             class="text-left sm:text-right text-indigo-700 hover:underline whitespace-nowrap">
-                        Fill empty profile fields
+                        Fill missing details from résumé
                     </button>
                     {% endif %}
                 </li>
@@ -67,15 +67,15 @@
             {% endif %}
             {% if not document.archived_at %}
             <form class="mt-3 flex flex-col sm:flex-row sm:items-end gap-2" data-document-version-form data-document-id="{{ document.id }}" data-document-kind="{{ document.kind }}">
-                <label class="text-xs text-gray-700 flex-1">Add a new immutable version
+                <label class="text-xs text-gray-700 flex-1">Replace with an updated file
                     <input name="file" type="file" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" class="mt-1 w-full border rounded-lg px-3 py-2 bg-white text-sm">
                 </label>
-                <button type="submit" class="px-3 py-2 text-sm border border-indigo-300 text-indigo-800 rounded-lg hover:bg-indigo-50">Import version</button>
+                <button type="submit" class="px-3 py-2 text-sm border border-indigo-300 text-indigo-800 rounded-lg hover:bg-indigo-50">Upload update</button>
             </form>
             {% endif %}
         </article>
         {% else %}
-        <p class="text-sm text-gray-500">No managed documents imported.</p>
+        <p class="text-sm text-gray-500">No files uploaded yet.</p>
         {% endfor %}
     </div>
 </section>

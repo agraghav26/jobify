@@ -1,24 +1,33 @@
-<section class="bg-white rounded-lg shadow-sm border p-5">
-    <h2 class="font-semibold text-gray-900">Revision history</h2>
+<details class="profile-panel-details bg-white rounded-lg shadow-sm border">
+    <summary class="profile-panel-summary">
+        <span>
+            <span class="font-semibold text-gray-900">Previous versions</span>
+            <span class="block text-xs font-normal text-gray-500 mt-1">Restore an earlier saved profile if you need it.</span>
+        </span>
+        {% if profile_revisions %}
+        <span class="profile-detail-count">{{ profile_revisions | length }}</span>
+        {% endif %}
+    </summary>
+    <div class="px-5 pb-5">
     {% if profile_revisions %}
-    <ol class="mt-4 space-y-3">
+    <ol class="space-y-3">
         {% for revision in profile_revisions %}
         <li class="border rounded-lg p-3 text-sm {% if profile_state.active_revision and revision.id == profile_state.active_revision.id %}border-indigo-300 bg-indigo-50{% endif %}">
             <div class="flex justify-between gap-2">
-                <span class="font-medium">Revision {{ revision.revision_number }}</span>
+                <span class="font-medium">Version {{ revision.revision_number }}</span>
                 <span class="text-xs text-gray-500">{{ revision.approved_at | timeago }}</span>
             </div>
-            <p class="text-xs text-gray-500 mt-1">{{ revision.facts_hash[:12] }}…</p>
             {% if not profile_state.active_revision or revision.id != profile_state.active_revision.id %}
             <button type="button" class="profile-activate mt-2 text-xs text-primary hover:underline"
-                    data-revision-id="{{ revision.id }}">Activate this revision</button>
+                    data-revision-id="{{ revision.id }}">Restore this version</button>
             {% else %}
-            <span class="inline-block mt-2 text-xs font-medium text-indigo-700">Active</span>
+            <span class="inline-block mt-2 text-xs font-medium text-indigo-700">Current version</span>
             {% endif %}
         </li>
         {% endfor %}
     </ol>
     {% else %}
-    <p class="text-sm text-gray-500 mt-3">No approved revision yet.</p>
+    <p class="text-sm text-gray-500">No saved versions yet.</p>
     {% endif %}
-</section>
+    </div>
+</details>

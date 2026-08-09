@@ -1,17 +1,17 @@
 {% extends "base.html" %}
-{% block title %}Application Profile — Jobify{% endblock %}
+{% block title %}Your application details — Jobify{% endblock %}
 
 {% block content %}
 <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
     <div>
-        <h1 class="text-2xl font-bold text-gray-900">Application Profile</h1>
-        <p class="text-sm text-gray-500 mt-1">Approved facts and documents used by reviewed autofill.</p>
+        <h1 class="text-2xl font-bold text-gray-900">Your application details</h1>
+        <p class="text-sm text-gray-500 mt-1">Keep the information you use for job applications in one place.</p>
     </div>
     <div class="text-sm">
         {% if profile_state.active_revision %}
-        <span class="profile-state profile-state-ready">Revision {{ profile_state.active_revision.revision_number }} active</span>
+        <span class="profile-state profile-state-ready">Profile saved</span>
         {% else %}
-        <span class="profile-state profile-state-missing">Not configured</span>
+        <span class="profile-state profile-state-missing">Profile not saved yet</span>
         {% endif %}
     </div>
 </div>
@@ -24,7 +24,6 @@
         {% include "partials/application_documents.html" %}
         {% include "partials/application_profile_suggestions.html" %}
         {% include "partials/application_profile_form.html" %}
-        {% include "partials/application_profile_review.html" %}
     </section>
     <aside class="space-y-6">
         {% include "partials/extension_pairings.html" %}

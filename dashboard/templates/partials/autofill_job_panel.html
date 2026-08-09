@@ -4,15 +4,15 @@
             <h3 class="text-sm font-medium text-gray-900">Reviewed autofill</h3>
             {% if job.source in ['greenhouse', 'lever'] %}
                 {% if profile_state.active_revision %}
-                <p class="text-sm text-gray-600 mt-1">Profile revision {{ profile_state.active_revision.revision_number }} is ready. Open the direct application page, then invoke the paired extension to inventory and preview it.</p>
+                <p class="text-sm text-gray-600 mt-1">Your saved application details are ready. Open the direct application page, then use the paired extension to preview what Jobify can fill.</p>
                 {% else %}
-                <p class="text-sm text-amber-700 mt-1">Create and approve an Application Profile before using autofill.</p>
+                <p class="text-sm text-amber-700 mt-1">Save your application details before using autofill.</p>
                 {% endif %}
             {% else %}
             <p class="text-sm text-gray-500 mt-1">Phase 5.5 reviewed autofill supports direct Greenhouse and Lever pages only.</p>
             {% endif %}
         </div>
-        <a href="/application-profile" class="text-sm text-primary hover:underline whitespace-nowrap">Manage profile</a>
+        <a href="/application-profile" class="text-sm text-primary hover:underline whitespace-nowrap">Manage application details</a>
     </div>
     {% if job.source_state == 'closed_at_source' %}
     <p class="mt-3 text-xs text-amber-800">This source occurrence is closed. The extension will require a separate warning acknowledgement if the retained link still opens.</p>
@@ -29,10 +29,10 @@
     </div>
     {% if profile_state.active_revision and not application_submission %}
     <form class="profile-grid mt-4 border-t pt-4" data-job-selection-form data-job-id="{{ job.id }}" data-selection-revision="{{ application_selection.revision }}">
-        <label>Approved profile revision
+        <label>Saved details version
             <select name="profile_revision_id">
                 {% for revision in application_profile_revisions %}
-                <option value="{{ revision.id }}" {% if application_selection.profile_revision_id == revision.id %}selected{% endif %}>Revision {{ revision.revision_number }}</option>
+                <option value="{{ revision.id }}" {% if application_selection.profile_revision_id == revision.id %}selected{% endif %}>Version {{ revision.revision_number }}</option>
                 {% endfor %}
             </select>
         </label>
@@ -45,9 +45,9 @@
             </select>
             <span class="block mt-1 text-xs text-gray-500">Used only to choose the matching saved work-authorization facts. Jobify never guesses this from the job location.</span>
         </label>
-        <label>Resume
+        <label>Résumé
             <select name="resume_document_version_id">
-                <option value="">No resume selected</option>
+                <option value="">No résumé selected</option>
                 {% for document in application_documents if document.kind == 'resume' %}
                 {% for version in document.versions %}
                 <option value="{{ version.id }}" {% if application_selection.resume_document_version_id == version.id %}selected{% endif %} {% if document.archived_at and application_selection.resume_document_version_id != version.id %}disabled{% endif %}>{{ document.label }} · v{{ version.version_number }}{% if document.archived_at %} · archived{% endif %}</option>
@@ -78,7 +78,7 @@
             <span>I personally submitted this employer form and want Jobify to mark this job applied.</span>
         </label>
         {% if not profile_state.active_revision %}
-        <p class="mt-2 text-xs text-gray-500">No application-profile or document version will be attached to this manual confirmation.</p>
+        <p class="mt-2 text-xs text-gray-500">No saved application details or file version will be attached to this manual confirmation.</p>
         {% endif %}
         <button type="submit" class="mt-3 px-4 py-2 text-sm bg-green-700 text-white rounded-lg hover:bg-green-800">Confirm application submitted</button>
         <p class="mt-2 text-xs text-gray-500" data-confirm-feedback aria-live="polite"></p>

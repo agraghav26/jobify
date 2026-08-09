@@ -11,7 +11,7 @@ never guesses from its free-text location. Split phone controls are filled only 
 the saved E.164 number, saved phone country, and the form's exact visible calling-code
 option agree; shared or conflicting calling codes stay unresolved.
 
-The Application Profile editor locally extracts safe draft facts from imported DOCX
+The editor on **Your application details** locally extracts safe draft facts from imported DOCX
 and text-based PDF résumés. Both parsers run in a resource-constrained local
 subprocess; extracted text is transient and never sent to a cloud service. Import
 adds only unambiguous, non-conflicting values to the unsaved browser draft, highlights
@@ -24,10 +24,21 @@ layouts, postal addresses, eligibility, availability, compensation, screening,
 sensitive/legal answers, and missing phone country codes remain unresolved for manual
 review.
 
-The editor uses one clear save boundary: **Review changes** opens a friendly summary
-and optional full-data view, then **Approve & save profile** is the single explicit
-confirmation that creates the local immutable revision. There is no additional
-approval checkbox, and neither action contacts an employer form.
+The editor uses one clear save boundary: clicking **Save profile** submits the draft
+for server validation and is the user's explicit approval to append and activate one
+local immutable revision. Validation errors are announced in a focused status message;
+optimistic conflict protection, dirty-state navigation warnings, and save-time
+locking remain in force. Older revisions stay available under collapsed **Previous
+versions**, where **Restore this version** can reactivate one deliberately. Saving a
+profile never contacts or changes an employer form and does not replace the
+extension's mandatory preview and approval before any fill.
+
+The page keeps core identity, eligibility, work, education, links, and skills in the
+main flow. Secondary fields are under **Optional details**. Collapsed **Advanced**
+contains **Saved answers for employer questions (optional)**, which match only the
+same normalized question and saved ATS/Board scope, and **Sensitive answers
+(optional)**, which are never inferred or preselected and must be reconfirmed for
+each employer form.
 
 Phase 5.4 provides the durable scraping foundation. Every manual, CLI, Run-now, and scheduled trigger enters one SQLite queue; a lease elects one worker owner and the existing exact-source reconciliation pipeline remains the only ingestion primitive. The global schedule defaults to four hours and is controlled independently from scraping already in progress. Optional Telegram digests remain disabled unless the enable flag, token, and chat ID are all present.
 
@@ -88,7 +99,7 @@ make dashboard-dev    # localhost server with reload
 
 ## Reviewed autofill setup
 
-Application facts and managed PDF/DOCX copies are private local data. From **Application Profile**, import a résumé first, review/remove/undo its unsaved draft additions, then enter residence country, phone country, and each known country-specific authorization/sponsorship fact independently before reviewing and approving the complete profile. Résumé extraction may suggest an E.164 number, but never supplies any country context or eligibility answer. Import any other document versions you want to use and back up SQLite and the managed document directory together with `make private-data-backup`.
+Application facts and managed PDF/DOCX copies are private local data. From **Your application details**, use **Upload résumé** in **Résumé and files**, review/remove/undo its unsaved draft additions, then enter residence country, phone country, and each known country-specific authorization/sponsorship fact independently before clicking **Save profile**. Résumé extraction may suggest an E.164 number, but never supplies any country context or eligibility answer. Upload any other document versions you want to use and back up SQLite and the managed document directory together with `make private-data-backup`.
 
 The browser bridge is deliberately off by default. To opt in, set these exact local values in `.env`, restart the dashboard, and keep Telegram disabled unless separately desired:
 
@@ -98,7 +109,7 @@ AUTOFILL_DASHBOARD_ORIGIN=http://127.0.0.1:8000
 TELEGRAM_NOTIFICATIONS_ENABLED=false
 ```
 
-Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Create a five-minute pairing code on Jobify's Application Profile page and enter it in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side.
+Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Open the collapsed **Browser autofill** section on **Your application details**, create a five-minute pairing code, and enter it in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side.
 
 On the retained job page, first save the profile/documents and explicitly choose that job's application country. A migrated or compatible API selection may remain null; unrelated contact fields can still preview, but every eligibility question remains unresolved. Then, on its exact Greenhouse or Lever application URL, open extension 0.5.6/protocol v2, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and choose **Fill reviewed fields**. A changed form or job selection invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
 

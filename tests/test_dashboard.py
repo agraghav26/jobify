@@ -353,7 +353,7 @@ class TestAPIJobs:
     def test_manual_confirmation_without_profile_marks_applied(self, test_client):
         detail = test_client.get("/jobs/1")
         assert detail.status_code == 200
-        assert "No application-profile or document version" in detail.text
+        assert "No saved application details or file version" in detail.text
         assert "Confirm application submitted" in detail.text
 
         response = test_client.post(
