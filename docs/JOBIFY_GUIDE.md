@@ -489,6 +489,13 @@ make smoke-test
 make scheduler ARGS="status"
 ```
 
+`make extension-package` currently produces the deterministic, verified artifact for
+controlled local installation. A normal Chrome **Add to Chrome** experience requires
+a Chrome Web Store-signed release; the current package has not been published. The
+store-readiness gaps, recommended Private/trusted-tester channel, privacy/reviewer
+requirements, release gates, updates, and rollback are maintained in
+[EXTENSION_DISTRIBUTION.md](EXTENSION_DISTRIBUTION.md).
+
 All development and automated verification must use temporary database, registry, managed-document, backup, log, clock, transport, and local HTML-fixture paths. Never use the running scheduler or active database as a fixture, install the development extension into the user's browser automatically, or contact a live ATS application page. Telegram remains independently disabled unless the operator explicitly enables it.
 
 Controlled Phase 5.5.1 v5→v6 rollout:

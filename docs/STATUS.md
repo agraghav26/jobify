@@ -57,6 +57,7 @@ Last reviewed: 2026-08-09.
 - Résumé extraction does not OCR scanned PDFs. Contract v2 recognizes cautious header identity/contact/profile links, explicit skills, pipe-delimited history and bounded common employer-first or institution-first multiline records. Ambiguous title-first, three-line, year-only, graduation-only and other unsupported history layouts remain manual.
 - Sensitive profile values are plaintext in the private local SQLite database by explicit design. They are isolated from normal projections/logs; Jobify enforces single-user file modes for SQLite, sidecars, managed documents, and backup trees, while device access controls and private-data backups remain required.
 - The extension bridge and profile are local single-user features, not authentication or safe public-hosting boundaries.
+- Extension 0.5.6 is verified for controlled unpacked installation but is not published in the Chrome Web Store. A normal **Add to Chrome** release still requires reviewed icons/listing media, a public privacy policy, reviewer-safe localhost fixture instructions, release-version consolidation, and Private/trusted-tester review. The runbook is [EXTENSION_DISTRIBUTION.md](EXTENSION_DISTRIBUTION.md).
 
 ## Recommended next batch
 
@@ -69,7 +70,8 @@ already complete.
 After that rollout:
 
 1. Decide separately when to use reviewed fill on a live employer form. Preview remains mandatory, the user must inspect every action and personally submit, and automated tests never contact or submit to a live ATS.
-2. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, broad résumé-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
+2. If normal store installation is desired, complete the explicitly gated Private Chrome Web Store readiness work in [EXTENSION_DISTRIBUTION.md](EXTENSION_DISTRIBUTION.md); do not upload the current ZIP as-is.
+3. Plan Phase 5.6 **Explainable Fit and Priority Inbox** against the same versioned private facts, while keeping autonomous submission, AI-generated screening answers, broad résumé-workspace redesign, and new ATS adapters outside that batch. Each future ingestion adapter must separately prove complete pagination before absence can close.
 
 The next proposed scope and acceptance gates are in [ROADMAP.md](ROADMAP.md). The dated competitor evidence is in
 [MARKET_RESEARCH.md](MARKET_RESEARCH.md).

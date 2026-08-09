@@ -60,6 +60,7 @@ The complete, sourced phase history and acceptance gates are in
 | 5 | Implemented | Local dashboard for companies, jobs, pipeline, and scraping |
 | 5.1–5.4.1 | Implemented | Exact ingestion, authoritative lifecycle, verified discovery, durable scheduling, and notifications |
 | 5.5/5.5.1 | Implemented | Local application profile and country-aware reviewed autofill |
+| 5.5.2 | Proposed | Private trusted-tester Chrome Web Store distribution |
 | 5.6 | Proposed | Explainable fit, dealbreakers, scoring, and priority inbox |
 | 5.7 | Proposed | Application workspace, follow-ups, analytics, and reviewed job-specific documents |
 | 5.8 | Proposed | Ashby and other carefully gated source/autofill expansion |
@@ -131,7 +132,7 @@ AUTOFILL_DASHBOARD_ORIGIN=http://127.0.0.1:8000
 TELEGRAM_NOTIFICATIONS_ENABLED=false
 ```
 
-Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Open the collapsed **Browser autofill** section on **Your application details**, create a five-minute pairing code, focus the intended application tab, and open Jobify from its toolbar icon. Enter the code in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side. If Chromium temporarily hides the active tab after its localhost permission prompt, return to the tab and reopen Jobify from the toolbar; the saved pairing remains valid.
+Build with `make extension-build`, open Chromium 116 or newer's Extensions page, enable Developer mode, and choose **Load unpacked** for `extension/dist`. Open the collapsed **Browser autofill** section on **Your application details**, create a five-minute pairing code, focus the intended application tab, and open Jobify from its toolbar icon. Enter the code in the extension side panel. Pairing grants only optional localhost access and can be revoked from either side. If Chromium temporarily hides the active tab after its localhost permission prompt, return to the tab and reopen Jobify from the toolbar; the saved pairing remains valid. This unpacked flow is for controlled development. The reviewed path to a normal **Add to Chrome** installation is documented in [docs/EXTENSION_DISTRIBUTION.md](docs/EXTENSION_DISTRIBUTION.md); no Chrome Web Store item has been published yet.
 
 On the retained job page, first save the profile/documents and explicitly choose that job's application country. A migrated or compatible API selection may remain null; unrelated contact fields can still preview, but every eligibility question remains unresolved. Then, on its exact Greenhouse or Lever application URL, open extension 0.5.6/protocol v2, choose **Preview autofill**, review every proposed action and attachment, explicitly reconfirm any sensitive action, and choose **Fill reviewed fields**. A changed form or job selection invalidates the preview. Undo is available for the current fill; unsupported fields always fall back to manual completion. Jobify never clicks Submit. After you submit and see the employer's success result, confirm **Mark applied** yourself.
 
@@ -144,4 +145,5 @@ The maintained documentation set is:
 - [docs/DECISIONS.md](docs/DECISIONS.md): important decisions and their rationale.
 - [docs/MARKET_RESEARCH.md](docs/MARKET_RESEARCH.md): dated public-product comparison and lessons.
 - [docs/ROADMAP.md](docs/ROADMAP.md): proposed personal-tool phases and decisions awaiting approval.
+- [docs/EXTENSION_DISTRIBUTION.md](docs/EXTENSION_DISTRIBUTION.md): Private Chrome Web Store readiness, release, installation, update, and rollback runbook.
 - [PROJECT.md](PROJECT.md): original vision, not a current implementation contract.

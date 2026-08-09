@@ -1,6 +1,6 @@
 # Jobify product roadmap
 
-Status: Phases 1 through 5.5.1 implemented; Phases 5.6 through 5.8 remain proposals
+Status: Phases 1 through 5.5.1 implemented; Phase 5.5.2 and Phases 5.6 through 5.8 remain proposals
 
 Proposed: 2026-08-02
 Phases 1–5 implemented: 2026-04-13
@@ -44,6 +44,7 @@ superseded operationally without pretending that the original work never existed
 | 5.4.1 | Scheduled/catch-up label correction | Implemented | Future requests use `scheduled_catch_up` only when at least two interval boundaries are due; retained history is not rewritten. |
 | 5.5 | Your application details and reviewed autofill | Implemented | Immutable local application facts/documents, explicit pairing, deterministic Greenhouse/Lever preview, approved fill, Undo, and manual-only Submit. |
 | 5.5.1 | Country-aware and rollout hardening | Implemented | Separate residence/phone/application countries, country-scoped eligibility, safer résumé suggestions, simplified profile UX, protocol v2, and hardened extension session/active-tab recovery. |
+| 5.5.2 | Trusted Chrome Web Store distribution | Proposed; decisions pending | Private trusted-tester listing, store assets/privacy/reviewer materials, deterministic release versioning, normal Add to Chrome installation, updates, and rollback. |
 | 5.6 | Explainable Fit and Priority Inbox | Proposed; decisions pending | Deterministic dealbreakers, evidence-backed fit assessment, durable scoring, ranking/filtering, feedback, and optional score-aware notifications. |
 | 5.7 | Application Workspace | Proposed | Shortlists, next actions, reminders, notes, interview/outcome tracking, analytics, and reviewed job-specific document work. |
 | 5.8 | Coverage Expansion | Proposed | Ashby first, safe saved-link/email imports, and additional autofill adapters only after the same identity, pagination, and fail-closed proof. |
@@ -353,6 +354,72 @@ Phase 5.5/5.5.1 was implemented against these gates:
 
 These are engineering batches inside one phase. They do not require the user to
 manually edit the database or operate a queue.
+
+## Proposed Phase 5.5.2 — Trusted Chrome Web Store distribution
+
+### Outcome
+
+Replace everyday Developer-mode installation with a normal Chrome **Add to Chrome**
+and automatic-update experience while preserving the same local dashboard, explicit
+pairing, active-tab, reviewed-fill, and manual-only Submit boundaries.
+
+The recommended first channel is a **Private** Chrome Web Store item restricted to
+trusted Google accounts. An Unlisted item would allow anyone with the URL to install
+and therefore requires a separate approval. Public discovery and enterprise force
+installation remain out of scope.
+
+### In scope
+
+1. Add reviewed manifest/toolbar/store icons and sanitized listing screenshots and
+   promotional media.
+2. Publish an accurate extension privacy policy and Store privacy declarations,
+   including local-only handling of profile/form data and the optional loopback
+   bridge.
+3. Prepare reviewer-safe test instructions using temporary schema-v6 data and local
+   Greenhouse/Lever fixtures without a live ATS, active profile, or real résumé.
+4. Consolidate the release version across the manifest, package tool, CI, tests, and
+   artifact name; retain deterministic package hashes and an auditable release record.
+5. Perform a manual first Private listing submission with deferred publishing,
+   install the reviewed Store build in the intended trusted-tester Chrome profile,
+   revoke any unpacked pairing, and create one fresh exact-origin pairing.
+6. Document and verify higher-version updates, permission-change handling,
+   auto-update health, revocation, unpublishing, and backward-compatible Web Store
+   rollback.
+
+### Explicitly out of Phase 5.5.2
+
+- hosting the Jobify dashboard, database, profile, or documents;
+- public/unlisted distribution without a separate privacy decision;
+- remote code, analytics, advertising, credential synchronization, or cloud profile
+  storage;
+- persistent ATS host permissions or broader browser access;
+- enterprise force-install policy, autonomous applications, or any Submit behavior.
+
+### Acceptance gates
+
+Phase 5.5.2 is complete only when:
+
+1. The Store ZIP is byte-identical across two builds, contains exactly the reviewed
+   allowlist, and matches a retained release checksum and manifest version.
+2. All extension/Python/security/browser fixture gates pass, with every unexpected
+   request aborted and zero live ATS access, Submit activation, or application
+   confirmation.
+3. Store listing, permission explanations, privacy declarations, public privacy
+   policy, sanitized media, and reviewer instructions accurately match production
+   behavior.
+4. Google approves the Private item and deferred publishing prevents automatic
+   release before operator verification.
+5. The intended trusted-tester profile installs through **Add to Chrome**, the old
+   unpacked installation/pairing is removed, and exactly one new Store-origin pairing
+   reports a healthy protocol-v2 session.
+6. Telegram remains disabled, the four-hour scheduler remains unchanged, and the
+   rollout stops before any live employer form.
+7. A higher-version update and a backward-compatible rollback are proven without
+   losing pairing safety or extension-local state needed by the prior build.
+
+The implementation and operator runbook is
+[EXTENSION_DISTRIBUTION.md](EXTENSION_DISTRIBUTION.md). This phase remains proposed
+until its distribution choice is approved and the Store review/install gates pass.
 
 ## Proposed Phase 5.6 — Explainable Fit and Priority Inbox
 
